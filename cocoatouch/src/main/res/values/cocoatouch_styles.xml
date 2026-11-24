@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- An inline UIDatePicker's calendar: the chosen day is circled in UIKit's default tint
+         (systemBlue), not in whatever accent the app's window theme happens to have. -->
+    <style name="cocoatouch_DatePickerCalendar" parent="">
+        <item name="android:colorAccent">#007AFF</item>
+        <item name="colorAccent">#007AFF</item>
+    </style>
+</resources>

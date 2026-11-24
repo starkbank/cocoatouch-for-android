@@ -1,16 +1,52 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- UIScreen.isCaptured: Android 15 tells an app that holds it when its windows are recorded. -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
+
+    <!-- The feedback generators (UIImpactFeedbackGenerator, UINotificationFeedbackGenerator,
+         UISelectionFeedbackGenerator): Android refuses a vibration to an app without it. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <application>
 
+        <!-- Gives Foundation and UIKit the application Context before any app code runs. -->
         <provider
-            android:name="androidx.startup.InitializationProvider"
-            android:authorities="${applicationId}.androidx-startup"
+            android:name="UIKit.android.CocoaTouchInitializer"
+            android:authorities="${applicationId}.cocoatouch"
             android:exported="false"
-            tools:node="merge">
+            android:initOrder="1000" />
+
+        <!-- UIApplicationMain: the one Activity. It handles every configuration change itself (UIKit's
+             state lives in its objects, never recreated), resizes nothing for the keyboard (the
+             keyboard layout guide does), and is portrait only, as the app's Info.plist. Its theme is
+             the application's. Its task has no affinity, so no other app's activity can join it
+             (task hijacking). -->
+        <activity
+            android:name="UIKit.android.UIActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustNothing|stateHidden"
+            android:enableOnBackInvokedCallback="true"
+            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|grammaticalGender|fontWeightAdjustment"
+            tools:targetApi="34">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The files UIActivityViewController shares. -->
+        <provider
+            android:name="UIKit.android.ShareFileProvider"
+            android:authorities="${applicationId}.cocoatouch.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
             <meta-data
-                android:name="com.starkbank.cocoatouch.CocoaTouchInitializer"
-                android:value="androidx.startup" />
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/cocoatouch_share_paths" />
         </provider>
     </application>
 </manifest>

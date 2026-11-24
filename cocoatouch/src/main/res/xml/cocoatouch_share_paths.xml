@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What UIActivityViewController may hand to the app the person shares to: only the cache folder
+     the share sheet copies each shared file into (ShareSheet.kt), emptied when the share ends and
+     when the process starts again. Nothing else of the app's cache or files can be served. -->
+<paths>
+    <cache-path name="share" path="cocoatouch-share/" />
+</paths>

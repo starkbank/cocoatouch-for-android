@@ -1,10 +1,12 @@
--keepattributes RuntimeVisibleAnnotations,AnnotationDefault
--keep @interface com.starkbank.cocoatouch.annotation.IBOutlet
--keep @interface com.starkbank.cocoatouch.annotation.IBAction
+# UINib and Selector find classes, outlets and actions by name through reflection.
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault,Signature,InnerClasses
+-keep @interface UIKit.IBOutlet
+-keep @interface UIKit.IBAction
+-keep @interface UIKit.IBInspectable
+-keep @interface UIKit.IBDesignable
+-keep class * extends UIKit.UIResponder { *; }
+-keep class * extends UIKit.UIGestureRecognizer { *; }
 -keepclassmembers class * {
-    @com.starkbank.cocoatouch.annotation.IBOutlet <fields>;
-    @com.starkbank.cocoatouch.annotation.IBAction <methods>;
-}
--keepclassmembers class * extends com.starkbank.cocoatouch.uikit.UIResponder {
-    public <init>();
+    @UIKit.IBOutlet *;
+    @UIKit.IBAction *;
 }
