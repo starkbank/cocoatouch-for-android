@@ -9,6 +9,11 @@ interface URLProtocolClient {
 
     fun urlProtocol(`protocol`: URLProtocol, didReceive: URLResponse)
 
+    // Foundation's own form. No answer is cached here, so the policy changes nothing.
+    fun urlProtocol(`protocol`: URLProtocol, didReceive: URLResponse, cacheStoragePolicy: URLCache.StoragePolicy) {
+        urlProtocol(`protocol`, didReceive = didReceive)
+    }
+
     fun urlProtocol(`protocol`: URLProtocol, didLoad: Data)
 
     fun urlProtocolDidFinishLoading(`protocol`: URLProtocol)

@@ -44,6 +44,20 @@ class AnsweringUrlProtocol : URLProtocol() {
     }
 }
 
+class PolicyAnsweringUrlProtocol : URLProtocol() {
+
+    override fun canInit(with: URLRequest): Boolean {
+        return true
+    }
+
+    override fun startLoading() {
+        val response = HTTPURLResponse(url = request.url!!, statusCode = 400, httpVersion = "HTTP/1.1", headerFields = null)
+        client?.urlProtocol(this, didReceive = response, cacheStoragePolicy = URLCache.StoragePolicy.notAllowed)
+        client?.urlProtocol(this, didLoad = Data("{}".utf8))
+        client?.urlProtocolDidFinishLoading(this)
+    }
+}
+
 class Observed : NSObject() {
 
     var offset: CGPoint = CGPoint.zero
@@ -97,6 +111,14 @@ class RuntimeTest {
         assertNull(data)
         assertNull(response)
         assertEquals(URLError.Code.timedOut, (error as? URLError)?.code)
+    }
+
+    @Test
+    fun aProtocolAnswersWithItsCachePolicyAsFoundationWritesIt() {
+        val (data, response, error) = run(session(PolicyAnsweringUrlProtocol::class), URLRequest(url = URL(string = "https://fake.test/v2/x")))
+        assertNull(error)
+        assertEquals(400, (response as? HTTPURLResponse)?.statusCode)
+        assertEquals("{}", String(decoding = data!!, `as` = UTF8::class))
     }
 
     @Test

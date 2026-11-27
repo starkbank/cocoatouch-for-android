@@ -8,4 +8,11 @@ class URLCache(val memoryCapacity: Int, val diskCapacity: Int, val diskPath: Str
     companion object {
         var shared: URLCache = URLCache(memoryCapacity = 0, diskCapacity = 0)
     }
+
+    // What a URLProtocol says may be kept of the answer it hands over. Nothing is kept here.
+    enum class StoragePolicy {
+        allowed,
+        allowedInMemoryOnly,
+        notAllowed
+    }
 }
