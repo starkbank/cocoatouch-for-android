@@ -293,7 +293,6 @@ open class UIPresentationController internal constructor(
         val finish = {
             containerView?.removeFromSuperview()
             presented.viewIfLoaded?.removeFromSuperview()
-            presented.isBeingDismissedStorage = false
             presented.transitionCoordinatorStorage = null
             if (presenting.transitionCoordinatorStorage === coordinator) {
                 presenting.transitionCoordinatorStorage = null
@@ -313,6 +312,8 @@ open class UIPresentationController internal constructor(
             if (presented.appearState == UIViewController.AppearState.disappearing) {
                 presented.endAppearanceTransition()
             }
+            // UIKit still answers isBeingDismissed inside viewDidDisappear.
+            presented.isBeingDismissedStorage = false
             dismissalTransitionDidEnd(true)
             containerView = null
             coordinator?.finish(cancelled = false)

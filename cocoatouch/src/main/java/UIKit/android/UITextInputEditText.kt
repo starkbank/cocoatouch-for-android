@@ -75,6 +75,16 @@ internal class UITextInputEditText(context: Context, host: TextInputHost) : Edit
         customInsertionActionModeCallback = MenuFilter()
     }
 
+    // Android draws the caret while the widget is pressed, focused or not, and with no background
+    // nothing redraws it when the press ends: a field whose delegate refused the editing (the tap
+    // opens a sheet instead) kept a still caret until something else redrew it.
+    override fun dispatchSetPressed(pressed: Boolean) {
+        super.dispatchSetPressed(pressed)
+        if (!pressed) {
+            invalidate()
+        }
+    }
+
     // Runs block as code: its edits are neither vetoed nor reported as typing.
     fun applyingCode(block: () -> Unit) {
         codeEdits += 1
