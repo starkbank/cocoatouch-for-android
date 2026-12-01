@@ -47,6 +47,12 @@ fun <T> MutableSet<T>.subtract(other: Iterable<T>) {
 
 
 // `type(of: value)` is `type(of = value)`: the runtime class, comparable with `Page::class`.
+// `#available(iOS 16, *)` is `available(iOS = 16.0)`. This module follows the API of iOS 17: what a
+// later iOS brought is not here, so the code takes the path it has for an older phone.
+fun available(iOS: Double): Boolean {
+    return iOS <= 17.0
+}
+
 fun type(of: Any): kotlin.reflect.KClass<out Any> {
     return of::class
 }

@@ -4,8 +4,9 @@ import Foundation.*
 import org.json.JSONObject
 
 
-// The app's Assets.xcassets as the main bundle holds it: every "<name>.imageset" and
-// "<name>.colorset" folder, found by name wherever it sits in the catalog's groups.
+// The app's Assets.xcassets as the main bundle holds it: every "<name>.imageset",
+// "<name>.colorset" and "<name>.appiconset" folder, found by name wherever it sits in the
+// catalog's groups.
 internal object AssetCatalog {
 
     private var index: Map<String, String>? = null
@@ -39,7 +40,7 @@ internal object AssetCatalog {
             val parts = path.split('/')
             for (count in parts.indices) {
                 val part = parts[count]
-                if (part.endsWith(".imageset") || part.endsWith(".colorset")) {
+                if (part.endsWith(".imageset") || part.endsWith(".colorset") || part.endsWith(".appiconset")) {
                     found.putIfAbsent(part, parts.subList(0, count + 1).joinToString("/"))
                     break
                 }

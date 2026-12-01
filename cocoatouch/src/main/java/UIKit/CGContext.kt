@@ -17,6 +17,7 @@ open class CGContext internal constructor(internal val canvas: Canvas) {
 
     // Set when the context draws on a bitmap of its own (`CGContext(data: ...)`), which makeImage() copies.
     internal var bitmap: Bitmap? = null
+    private var isGray = false
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -83,6 +84,36 @@ open class CGContext internal constructor(internal val canvas: Canvas) {
         canvas.drawPath(path.path, strokePaint)
     }
 
+    // `context.draw(image, in: rect)`: the image, stretched over rect.
+    fun draw(image: CGImage, `in`: CGRect) {
+        canvas.drawBitmap(image.bitmap, null, rectF(`in`), null)
+    }
+
+    // The bitmap's bytes as they are now, row by row from the top: R, G, B, A for each pixel, or its
+    // brightness alone in a gray context. A copy: writing to it changes nothing.
+    val data: UnsafeMutableRawPointer?
+        get() {
+            val bitmap = bitmap ?: return null
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val bytes = ByteArray(if (isGray) pixels.size else pixels.size * 4)
+            for (index in pixels.indices) {
+                val pixel = pixels[index]
+                val red = pixel shr 16 and 0xFF
+                val green = pixel shr 8 and 0xFF
+                val blue = pixel and 0xFF
+                if (isGray) {
+                    bytes[index] = ((red * 299 + green * 587 + blue * 114) / 1000).toByte()
+                    continue
+                }
+                bytes[index * 4] = red.toByte()
+                bytes[index * 4 + 1] = green.toByte()
+                bytes[index * 4 + 2] = blue.toByte()
+                bytes[index * 4 + 3] = (pixel ushr 24).toByte()
+            }
+            return UnsafeMutableRawPointer(bytes)
+        }
+
     fun makeImage(): CGImage? {
         val copy = bitmap?.copy(Bitmap.Config.ARGB_8888, false) ?: return null
         return CGImage(copy)
@@ -98,7 +129,8 @@ open class CGContext internal constructor(internal val canvas: Canvas) {
 
         // `CGContext(data: buffer.baseAddress, width:, height:, bitsPerComponent: 8, bytesPerRow: width * 4, space:, bitmapInfo:)`:
         // a context over a 4 bytes per pixel RGBA bitmap, started with the bytes given (null when the shape
-        // is not that one). What is drawn is not written back into data.
+        // is not that one). What is drawn is not written back into data. With a gray space, no data and
+        // `bytesPerRow: width`, a context whose `data` is one byte of brightness per pixel.
         operator fun invoke(
             data: UnsafeMutableRawPointer?,
             width: Int,
@@ -108,10 +140,15 @@ open class CGContext internal constructor(internal val canvas: Canvas) {
             space: CGColorSpace?,
             bitmapInfo: Int
         ): CGContext? {
-            if (width <= 0 || height <= 0 || bitsPerComponent != 8 || bytesPerRow != width * 4) {
+            val isGray = space?.isGray == true && data == null && bytesPerRow == width
+            if (width <= 0 || height <= 0 || bitsPerComponent != 8 || (bytesPerRow != width * 4 && !isGray)) {
                 return null
             }
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            if (isGray) {
+                // A gray context starts black, and what is drawn on it is opaque.
+                bitmap.eraseColor(android.graphics.Color.BLACK)
+            }
             if (data != null) {
                 if (data.bytes.size < width * height * 4) {
                     return null
@@ -127,6 +164,7 @@ open class CGContext internal constructor(internal val canvas: Canvas) {
             }
             val context = CGContext(Canvas(bitmap))
             context.bitmap = bitmap
+            context.isGray = isGray
             return context
         }
 

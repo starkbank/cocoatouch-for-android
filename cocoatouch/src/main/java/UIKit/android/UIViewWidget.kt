@@ -525,14 +525,27 @@ class UIViewWidget(context: Context, val owner: UIView) : ViewGroup(context) {
         return false
     }
 
-    private companion object {
+    companion object {
 
-        const val customActionBase = 0x0C0C0000
+        // The Android views that draw what a UIView shows (a label's text, an image view's picture, a
+        // field's text, a picker's values, a PDF's pages), by class name. A recorder that hides content
+        // by view class (a session replay) has to hide these: none is a TextView or an ImageView but
+        // the field's.
+        val contentClassNames: List<String> = listOf(
+            UILabelTextView::class.java.name,
+            UIImageViewContent::class.java.name,
+            UITextInputEditText::class.java.name,
+            UIDatePickerWheels::class.java.name,
+            UIDatePickerCalendar::class.java.name,
+            PDFKit.PDFPagesWidget::class.java.name,
+        )
+
+        private const val customActionBase = 0x0C0C0000
 
         private val drawingClasses = java.util.concurrent.ConcurrentHashMap<Class<*>, Boolean>()
 
         // Whether a UIView subclass overrides draw(_ rect:): only those get a CGContext.
-        fun drawsItself(type: Class<*>): Boolean {
+        private fun drawsItself(type: Class<*>): Boolean {
             return drawingClasses.getOrPut(type) {
                 runCatching { type.getMethod("draw", CGRect::class.java).declaringClass != UIView::class.java }.getOrDefault(false)
             }

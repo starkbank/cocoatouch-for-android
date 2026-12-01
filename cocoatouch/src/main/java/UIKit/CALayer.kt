@@ -256,6 +256,7 @@ open class CALayer {
         layer.detach()
         sublayerList.add(min(max(at, 0), sublayerList.size), layer)
         layer.superlayer = this
+        layer.didMoveToSuperlayer()
         changed("sublayers")
     }
 
@@ -284,8 +285,13 @@ open class CALayer {
         val parent = superlayer ?: return
         parent.sublayerList.remove(this)
         superlayer = null
+        didMoveToSuperlayer()
         parent.changed("sublayers")
     }
+
+    // The layer has a new superlayer, or none: a layer that shows a native Android view (a camera's
+    // picture) puts it in, or takes it out of, the view that hosts it.
+    internal open fun didMoveToSuperlayer() {}
 
     internal fun attach(to: CALayer, at: Int) {
         detach()

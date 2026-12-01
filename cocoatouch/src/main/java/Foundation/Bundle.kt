@@ -149,7 +149,22 @@ class Bundle private constructor() {
             result["Configuration"] = configuration
         }
         result["LSApplicationQueriesSchemes"] = queriedPackages(context)
+        val iconName = iconName(context)
+        if (iconName != null) {
+            result["CFBundleIcons"] = mapOf("CFBundlePrimaryIcon" to mapOf("CFBundleIconName" to iconName, "CFBundleIconFiles" to listOf(iconName)))
+        }
         return result
+    }
+
+    // Info.plist's CFBundleIcons names the app icon of the asset catalog the build chose
+    // (ASSETCATALOG_COMPILER_APPICON_NAME); here the application's meta-data `CFBundleIconName` does.
+    private fun iconName(context: android.content.Context): String? {
+        return try {
+            val flags = android.content.pm.PackageManager.GET_META_DATA
+            context.packageManager.getApplicationInfo(context.packageName, flags).metaData?.getString("CFBundleIconName")
+        } catch (error: Exception) {
+            null
+        }
     }
 
     // Info.plist's LSApplicationQueriesSchemes lists the apps iOS lets this one ask about, by scheme;

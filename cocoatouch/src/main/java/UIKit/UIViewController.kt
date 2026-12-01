@@ -503,8 +503,26 @@ open class UIViewController : UIResponder, UIViewControllerProtocol {
     fun registerForTraitChanges(traits: List<kotlin.reflect.KClass<out UITraitDefinition>>, action: Selector): UITraitChangeRegistration {
         if (traits.contains(UITraitSceneCaptureState::class)) {
             NotificationCenter.default.addObserver(this, selector = action, name = UIScreen.capturedDidChangeNotification, `object` = null)
+            captureStateActions.add(action)
         }
         return UITraitChangeRegistration()
+    }
+
+    // What this controller says a trait is, whatever the screen says. updateTraitsIfNeeded() sends the
+    // actions registered for a trait whose override changed since the last time.
+    val traitOverrides = UITraitOverrides()
+    private val captureStateActions = ArrayList<Selector>()
+    private var sentCaptureState = UISceneCaptureState.unspecified
+
+    fun updateTraitsIfNeeded() {
+        val state = traitOverrides.sceneCaptureState
+        if (state == sentCaptureState) {
+            return
+        }
+        sentCaptureState = state
+        for (action in captureStateActions.toList()) {
+            action.send(to = this, argument = this)
+        }
     }
 
     override val traitCollection: UITraitCollection

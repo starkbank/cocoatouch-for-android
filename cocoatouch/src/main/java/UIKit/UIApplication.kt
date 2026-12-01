@@ -83,8 +83,11 @@ open class UIApplication : UIResponder() {
         options: Map<OpenExternalURLOptionsKey, Any> = mapOf(),
         completionHandler: ((Boolean) -> Unit)? = null
     ) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url.absoluteString))
         val starter: Context = activity ?: context
+        val intent = if (url.absoluteString == openSettingsURLString)
+            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", starter.packageName, null))
+        else
+            Intent(Intent.ACTION_VIEW, Uri.parse(url.absoluteString))
         if (starter !is android.app.Activity) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -174,5 +177,8 @@ open class UIApplication : UIResponder() {
         val didEnterBackgroundNotification = makeNotificationName("UIApplicationDidEnterBackgroundNotification")
         val willEnterForegroundNotification = makeNotificationName("UIApplicationWillEnterForegroundNotification")
         val didFinishLaunchingNotification = makeNotificationName("UIApplicationDidFinishLaunchingNotification")
+
+        // open(URL(string: openSettingsURLString)) shows this app's page in the phone's Settings.
+        const val openSettingsURLString = "app-settings:"
     }
 }

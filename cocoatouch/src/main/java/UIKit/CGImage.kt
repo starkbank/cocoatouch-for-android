@@ -19,11 +19,16 @@ open class CGImage internal constructor(internal val bitmap: Bitmap) {
 }
 
 
-class CGColorSpace internal constructor()
+class CGColorSpace internal constructor(internal val isGray: Boolean = false)
 
 
 fun CGColorSpaceCreateDeviceRGB(): CGColorSpace {
     return CGColorSpace()
+}
+
+
+fun CGColorSpaceCreateDeviceGray(): CGColorSpace {
+    return CGColorSpace(isGray = true)
 }
 
 

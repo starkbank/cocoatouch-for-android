@@ -57,6 +57,16 @@ open class UIImage internal constructor(
             return UIScreen.main.scale
         }
 
+    // The pixels of a bitmap image; null for one that is drawn (a symbol, a PDF, an SVG).
+    val cgImage: CGImage?
+        get() {
+            val source = source
+            if (source is ImageSource.Raster) {
+                return CGImage(source.bitmap)
+            }
+            return null
+        }
+
     // Drawn in the tint colour of the view showing it.
     internal val isTemplate: Boolean
         get() {
@@ -280,7 +290,8 @@ open class UIImage internal constructor(
         }
 
         private fun loadNamed(name: String): UIImage? {
-            val folder = AssetCatalog.folder(name, "imageset") ?: return null
+            // An app icon's name (Info.plist's CFBundleIconFiles) gives its picture, as on iOS.
+            val folder = AssetCatalog.folder(name, "imageset") ?: AssetCatalog.folder(name, "appiconset") ?: return null
             val contents = AssetCatalog.contents(folder) ?: return null
             val images = contents.optJSONArray("images") ?: return null
             val screen = UIScreen.main.scale

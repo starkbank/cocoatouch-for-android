@@ -12,5 +12,16 @@ interface UITraitDefinition
 class UITraitSceneCaptureState : UITraitDefinition
 
 
+enum class UISceneCaptureState {
+    unspecified, inactive, active
+}
+
+
+// A view controller's own values for traits (`traitOverrides.sceneCaptureState = .active`).
+class UITraitOverrides internal constructor() {
+    var sceneCaptureState: UISceneCaptureState = UISceneCaptureState.unspecified
+}
+
+
 // What registerForTraitChanges hands back. The registration lasts as long as its view controller.
 class UITraitChangeRegistration internal constructor()

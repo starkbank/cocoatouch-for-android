@@ -8,6 +8,23 @@ import java.security.SecureRandom
 class UnsafeMutableRawPointer(val bytes: ByteArray)
 
 
+typealias UInt8 = UByte
+
+
+// `pointer.assumingMemoryBound(to: UInt8.self)`: the same bytes, read one by one (`pixels[index]`).
+class UnsafeMutablePointer<Pointee> internal constructor(private val bytes: ByteArray) {
+
+    operator fun get(index: Int): UByte {
+        return bytes[index].toUByte()
+    }
+}
+
+
+fun UnsafeMutableRawPointer.assumingMemoryBound(to: kotlin.reflect.KClass<UByte>): UnsafeMutablePointer<UByte> {
+    return UnsafeMutablePointer(bytes)
+}
+
+
 class UnsafeMutableRawBufferPointer(val bytes: ByteArray) {
 
     val baseAddress: UnsafeMutableRawPointer?
