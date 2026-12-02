@@ -232,4 +232,12 @@ class StringShimsTest {
         assertEquals("StringShimsTest", String(describing = type(of = this)))
         assertEquals("String", String(describing = String::class))
     }
+
+    @Test
+    fun aTextBecomesDataInAnEncoding() {
+        assertEquals(listOf(0x6f, 0x6c, 0xc3, 0xa1), "olá".data(using = String.Encoding.utf8)?.toList())
+        assertEquals(listOf(0x6f, 0x6c, 0xe1), "olá".data(using = String.Encoding.isoLatin1)?.toList())
+        assertNull("olá".data(using = String.Encoding.ascii))
+        assertEquals(3, "olá".data(using = String.Encoding.ascii, allowLossyConversion = true)?.count)
+    }
 }

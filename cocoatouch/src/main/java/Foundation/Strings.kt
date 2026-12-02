@@ -430,6 +430,30 @@ fun String(decoding: Data, `as`: KClass<UTF8>): String {
     return kotlin.text.String(decoding.toByteArray(), Charsets.UTF_8)
 }
 
+// `String.Encoding.utf8`: Kotlin's String takes no nested type, so `Encoding` is read from its companion.
+class StringEncoding private constructor(internal val charset: java.nio.charset.Charset) {
+
+    companion object {
+        val utf8 = StringEncoding(Charsets.UTF_8)
+        val ascii = StringEncoding(Charsets.US_ASCII)
+        val isoLatin1 = StringEncoding(Charsets.ISO_8859_1)
+        val utf16 = StringEncoding(Charsets.UTF_16)
+    }
+}
+
+val String.Companion.Encoding: StringEncoding.Companion
+    get() {
+        return StringEncoding
+    }
+
+// Null when the text has a character the encoding cannot write, unless the conversion may lose it.
+fun String.data(using: StringEncoding, allowLossyConversion: Boolean = false): Data? {
+    if (!allowLossyConversion && !using.charset.newEncoder().canEncode(this)) {
+        return null
+    }
+    return Data(toByteArray(using.charset))
+}
+
 fun String(decoding: List<Int>, `as`: KClass<UTF8>): String {
     return kotlin.text.String(ByteArray(decoding.size) { decoding[it].toByte() }, Charsets.UTF_8)
 }
