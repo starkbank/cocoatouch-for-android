@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "cocoatouch-for-android"
-include ':cocoatouch', ':sample'
+include ':cocoatouch'
