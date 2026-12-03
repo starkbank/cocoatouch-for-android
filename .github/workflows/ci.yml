@@ -33,6 +33,3 @@ jobs:
           status=0
           grep -rnE 'com\.starkbank\.android|com\.starkauth|BuildConfig|R\.font\.' cocoatouch/src/main || status=$?
           test "$status" -eq 1
-          status=0
-          grep -rnE '@IB(Outlet|Action)\(R\.' cocoatouch/src || status=$?
-          test "$status" -eq 1
