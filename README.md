@@ -360,9 +360,15 @@ Storyboards are not read: a screen comes from a `.xib` file or from code.
 
 ### 4. Installation and Configure Project
 
-The library is not on Maven Central yet: the first release of this version is still to come. The module is built with `minSdk` 26, `compileSdk` 36, Kotlin 2.2.21 and JDK 17.
+4.1 Add the dependency (Maven Central):
 
-What the app brings:
+```groovy
+implementation 'com.starkbank:cocoatouch:0.1.0'
+```
+
+The module is built with `minSdk` 26, `compileSdk` 36, Kotlin 2.2.21 and JDK 17.
+
+4.2 What the app brings:
 
 - **The app delegate.** A class named `AppDelegate`, or the class named by the application meta-data `UIApplicationDelegate` in the manifest. No Activity is declared.
 - **A theme with no action bar** on the `<application>` (one that descends from `Theme.AppCompat.Light.NoActionBar`): the Activity takes the application's theme.
