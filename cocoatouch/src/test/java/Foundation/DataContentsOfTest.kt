@@ -13,8 +13,9 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 
 
-// Data(contentsOf:) as Foundation: a file URL reads the file, an https URL is one GET (here through a
-// fake connection), any other scheme throws. Plain JVM: no network security policy, so no cleartext.
+// Data(contentsOf:) as Foundation: a file URL reads the file, a data URL gives the bytes it carries,
+// an https URL is one GET (here through a fake connection), any other scheme throws. Plain JVM: no
+// network security policy, so no cleartext.
 class DataContentsOfTest {
 
     private val realOpener = RemoteContents.opener
@@ -33,6 +34,22 @@ class DataContentsOfTest {
             assertEquals(Data(listOf(0, 1, 2)), Data(contentsOf = URL(fileURLWithPath = file.path)))
         } finally {
             file.delete()
+        }
+    }
+
+    @Test
+    fun aDataUrlGivesTheBytesItCarriesWithoutTouchingTheNetwork() {
+        answer(mapOf())
+        assertEquals(Data(listOf(0, 1, 2)), Data(contentsOf = URL(string = "data:image/png;base64,AAEC")!!))
+        assertEquals(Data(listOf(97, 32, 98)), Data(contentsOf = URL(string = "data:,a%20b")!!))
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test
+    fun aMalformedDataUrlThrows() {
+        for (address in listOf("data:image/png;base64", "data:image/png;base64,AAE")) {
+            val error = assertThrows(URLError::class.java) { Data(contentsOf = URL(string = address)!!) }
+            assertEquals(address, URLError.Code.badURL, error.code)
         }
     }
 
@@ -69,7 +86,7 @@ class DataContentsOfTest {
         answer(mapOf())
         val http = assertThrows(URLError::class.java) { Data(contentsOf = URL(string = "http://stark.example/qr.png")!!) }
         assertEquals(URLError.Code.appTransportSecurityRequiresSecureConnection, http.code)
-        for (address in listOf("ftp://stark.example/qr.png", "data:image/png;base64,AAEC", "content://x/y")) {
+        for (address in listOf("ftp://stark.example/qr.png", "content://x/y")) {
             val error = assertThrows(URLError::class.java) { Data(contentsOf = URL(string = address)!!) }
             assertEquals(address, URLError.Code.unsupportedURL, error.code)
         }
