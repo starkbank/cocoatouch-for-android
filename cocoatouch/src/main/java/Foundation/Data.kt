@@ -78,9 +78,10 @@ class Data(private var storage: ByteArray) : Iterable<Int> {
             }
         }
 
-        // Reads a file, an asset of the main bundle (a `Bundle.main.url(...)` address), or an http(s)
-        // address synchronously, as Foundation does (RemoteContents: never on the main thread). Any
-        // other scheme, or no scheme, throws, as does anything it cannot read.
+        // Reads a file, an asset of the main bundle (a `Bundle.main.url(...)` address), the bytes a
+        // data: address carries (the API's QR codes), or an http(s) address synchronously, as
+        // Foundation does (RemoteContents: never on the main thread). Any other scheme, or no
+        // scheme, throws, as does anything it cannot read.
         operator fun invoke(contentsOf: URL): Data {
             val assetPath = Bundle.assetPath(contentsOf)
             if (assetPath != null) {
@@ -91,10 +92,27 @@ class Data(private var storage: ByteArray) : Iterable<Int> {
             if (scheme == "file") {
                 return Data(File(contentsOf.path).readBytes())
             }
+            if (scheme == "data") {
+                return dataAddressContents(contentsOf.absoluteString)
+            }
             if (scheme == "https" || scheme == "http") {
                 return Data(RemoteContents.read(contentsOf))
             }
             throw URLError(URLError.Code.unsupportedURL)
+        }
+
+        // RFC 2397: what follows the first comma, base64 when the header ends in ";base64" and
+        // percent-encoded text otherwise. A malformed address throws, as Foundation does.
+        private fun dataAddressContents(address: String): Data {
+            val comma = address.indexOf(',')
+            if (comma < 0) {
+                throw URLError(URLError.Code.badURL)
+            }
+            val payload = URL.percentDecode(address.substring(comma + 1))
+            if (!address.substring(0, comma).endsWith(";base64", ignoreCase = true)) {
+                return Data(payload.toByteArray(Charsets.UTF_8))
+            }
+            return Data(base64Encoded = payload, options = Base64DecodingOptions.ignoreUnknownCharacters) ?: throw URLError(URLError.Code.badURL)
         }
     }
 
