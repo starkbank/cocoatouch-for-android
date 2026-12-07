@@ -9,6 +9,8 @@ PATCH for backwards-compatible fixes.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-07
+
 ### Fixed
 - `Data(contentsOf:)` reads a `data:` address (RFC 2397), as Foundation does, so a QR code the API answers as `data:image/png;base64,...` is shown in place of nothing.
 
