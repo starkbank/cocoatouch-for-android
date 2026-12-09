@@ -363,7 +363,7 @@ Storyboards are not read: a screen comes from a `.xib` file or from code.
 4.1 Add the dependency (Maven Central):
 
 ```groovy
-implementation 'com.starkbank:cocoatouch:0.1.1'
+implementation 'com.starkbank:cocoatouch:0.2.0'
 ```
 
 The module is built with `minSdk` 26, `compileSdk` 36, Kotlin 2.2.21 and JDK 17.
