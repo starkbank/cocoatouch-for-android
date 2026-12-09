@@ -132,6 +132,12 @@ class URL private constructor(val absoluteString: String) {
             return parts.scheme == "file"
         }
 
+    val pathComponents: List<String>
+        get() {
+            val names = parts.path.split('/').filter { it.isNotEmpty() }.map { percentDecode(it) }
+            return if (parts.path.startsWith("/")) listOf("/") + names else names
+        }
+
     val lastPathComponent: String
         get() {
             val trimmed = path.trimEnd('/')

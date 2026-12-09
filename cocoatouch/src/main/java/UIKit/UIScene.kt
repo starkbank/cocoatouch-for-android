@@ -18,7 +18,8 @@ open class UIScene internal constructor(
     var title: String? = null
 
     class ConnectionOptions internal constructor(
-        val urlContexts: Set<UIOpenURLContext> = setOf()
+        val urlContexts: Set<UIOpenURLContext> = setOf(),
+        val userActivities: Set<NSUserActivity> = setOf()
     ) {
 
         val shortcutItem: Any? = null

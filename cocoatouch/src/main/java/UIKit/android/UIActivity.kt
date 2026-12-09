@@ -155,7 +155,7 @@ open class UIActivity : AppCompatActivity() {
         NotificationCenter.default.post(name = UIApplication.didFinishLaunchingNotification, `object` = application)
         val scene = application.connectedScenes.first() as UIWindowScene
         val session = scene.session
-        val options = UIScene.ConnectionOptions(urlContexts = urlContexts(intent))
+        val options = UIScene.ConnectionOptions(urlContexts = urlContexts(intent), userActivities = userActivities(intent))
         val configuration = delegate?.application(application, configurationForConnecting = session, options = options)
         if (configuration != null) {
             session.configuration = configuration
@@ -169,24 +169,47 @@ open class UIActivity : AppCompatActivity() {
     // Links
     //
     // An Intent that reaches an Activity already launched (a new Activity of a running process, or
-    // onNewIntent) is scene(_:openURLContexts:); the one that launched the process is in the
-    // connection options.
+    // onNewIntent) is scene(_:openURLContexts:), or scene(_:continue:) when it is a web link; the one
+    // that launched the process is in the connection options.
     private fun openLinks(intent: Intent?) {
+        val scene = UIApplication.shared.connectedScenes.first()
+        for (activity in userActivities(intent)) {
+            scene.delegate?.scene(scene, `continue` = activity)
+        }
         val contexts = urlContexts(intent)
         if (contexts.isEmpty()) {
             return
         }
-        val scene = UIApplication.shared.connectedScenes.first()
         scene.delegate?.scene(scene, openURLContexts = contexts)
+    }
+
+    private fun userActivities(intent: Intent?): Set<NSUserActivity> {
+        val url = webLink(intent) ?: return setOf()
+        val activity = NSUserActivity(activityType = NSUserActivityTypeBrowsingWeb)
+        activity.webpageURL = url
+        return setOf(activity)
+    }
+
+    private fun webLink(intent: Intent?): URL? {
+        if (intent?.action != Intent.ACTION_VIEW) {
+            return null
+        }
+        val url = URL(string = intent.dataString ?: return null) ?: return null
+        val scheme = url.scheme?.lowercase()
+        if (scheme != "https" && scheme != "http") {
+            return null
+        }
+        return url
     }
 
     // The Intent as the link UIKit hands the scene: its data when it has one, otherwise
     // `intent:?action=<action>&<extra>=<text>...` with its action and its text extras, in the order
-    // of their names. The launcher's Intent is no link. sourceApplication is the package that
-    // waits for this Activity's result, the only caller Android vouches for.
+    // of their names. The launcher's Intent is no link, and a web link is a user activity.
+    // sourceApplication is the package that waits for this Activity's result, the only caller
+    // Android vouches for.
     private fun urlContexts(intent: Intent?): Set<UIOpenURLContext> {
         val action = intent?.action ?: return setOf()
-        if (action == Intent.ACTION_MAIN) {
+        if (action == Intent.ACTION_MAIN || webLink(intent) != null) {
             return setOf()
         }
         val url = URL(string = intent.dataString ?: actionLink(intent, action)) ?: return setOf()
