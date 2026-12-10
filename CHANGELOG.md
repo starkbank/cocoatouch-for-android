@@ -9,6 +9,15 @@ PATCH for backwards-compatible fixes.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
+### Added
+- `NSUserActivity`, `NSUserActivityTypeBrowsingWeb`, `UIScene.ConnectionOptions.userActivities` and `scene(_:continue:)`: an Intent that asks to view an `http` or `https` address (an Android App Link) reaches the scene delegate as a browsing activity with that address, as a universal link does on iOS.
+- `URL.pathComponents`.
+
+### Changed
+- An `http` or `https` address the Activity is asked to view is no longer a `UIOpenURLContext` in `urlContexts` and `scene(_:openURLContexts:)`: it is the user activity above.
+
 ## [0.1.1] - 2026-12-07
 
 ### Fixed

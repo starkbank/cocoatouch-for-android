@@ -31,6 +31,19 @@ class FoundationTypesTest {
     }
 
     @Test
+    fun urlSplitsItsPathAsFoundationDoes() {
+        assertEquals(listOf("/", "invite", "5012345678901234"), URL(string = "https://x.com/invite/5012345678901234#info=QUJD")!!.pathComponents)
+        assertEquals(listOf<String>(), URL(string = "https://x.com")!!.pathComponents)
+        assertEquals(listOf("/"), URL(string = "https://x.com/")!!.pathComponents)
+        assertEquals(listOf("/", "a"), URL(string = "https://x.com/a/")!!.pathComponents)
+        assertEquals(listOf("/", "a", "b"), URL(string = "https://x.com/a//b")!!.pathComponents)
+        assertEquals(listOf("/", "a b", "c/d"), URL(string = "https://x.com/a%20b/c%2Fd")!!.pathComponents)
+        assertEquals(listOf("a", "b"), URL(string = "a/b")!!.pathComponents)
+        assertEquals(listOf<String>(), URL(string = "starkbank://challenge?x=1")!!.pathComponents)
+        assertEquals(listOf("ana@x.com"), URL(string = "mailto:ana@x.com")!!.pathComponents)
+    }
+
+    @Test
     fun urlIsFailableAndEncodesWhatItMust() {
         assertNull(URL(string = ""))
         assertNull(URL(string = "1http://x"))

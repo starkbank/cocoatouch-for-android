@@ -1,5 +1,7 @@
 package UIKit
 
+import Foundation.*
+
 
 interface UISceneDelegate {
 
@@ -8,6 +10,8 @@ interface UISceneDelegate {
     fun sceneDidDisconnect(scene: UIScene) {}
 
     fun scene(scene: UIScene, openURLContexts: Set<UIOpenURLContext>) {}
+
+    fun scene(scene: UIScene, `continue`: NSUserActivity) {}
 
     fun sceneDidBecomeActive(scene: UIScene) {}
 
