@@ -1,5 +1,6 @@
 package Foundation
 
+import android.annotation.SuppressLint
 import java.time.ZoneId
 
 
@@ -16,7 +17,14 @@ class TimeZone private constructor(val javaZone: java.util.TimeZone) {
         // ("America/Argentina/Buenos_Aires", "Asia/Kolkata"), and "GMT"; never an alias (US/Eastern, UTC,
         // Brazil/East), alphabetical. TimeZone(identifier:) still takes the aliases, as Apple's does.
         val knownTimeZoneIdentifiers: List<String> by lazy {
-            knownIdentifiers { android.icu.util.TimeZone.getIanaID(it) }
+            knownIdentifiers { ianaIdOf(it) }
+        }
+
+        // Lint wants API 36 for getIanaID, and minSdk is 26. The call is safe: ianaLocations returns before
+        // it below API 35 and catches the NoSuchMethodError of a device whose ICU is older.
+        @SuppressLint("NewApi")
+        private fun ianaIdOf(identifier: String): String? {
+            return android.icu.util.TimeZone.getIanaID(identifier)
         }
 
         // ianaId is ICU's getIanaID; a test hands in one that is missing.
