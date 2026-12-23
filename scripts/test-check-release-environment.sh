@@ -95,4 +95,28 @@ run policyWithoutTag 1
 expectError "v*"
 echo "ok: policyWithoutTag"
 
+reset
+printf '%s\n' '{"total_count":3,"branch_policies":[{"name":"master","type":"branch"},{"name":"v*","type":"tag"},{"name":"*","type":"branch"}]}' > "$work/policies.json"
+run extraBranchPolicy 1
+expectError "other than master and v*"
+echo "ok: extraBranchPolicy"
+
+reset
+printf '%s\n' '{"total_count":3,"branch_policies":[{"name":"master","type":"branch"},{"name":"v*","type":"tag"},{"name":"v*","type":"branch"}]}' > "$work/policies.json"
+run policyWithTheRightNameAndTheWrongType 1
+expectError "other than master and v*"
+echo "ok: policyWithTheRightNameAndTheWrongType"
+
+reset
+printf '%s\n' '{"total_count":3,"branch_policies":[{"name":"master","type":"branch"},{"name":"v*","type":"tag"},{"name":"*","type":"tag"}]}' > "$work/policies.json"
+run extraTagPolicy 1
+expectError "other than master and v*"
+echo "ok: extraTagPolicy"
+
+reset
+printf '%s\n' '{"total_count":3,"branch_policies":[{"name":"master","type":"branch"},{"name":"v*","type":"tag"},{"name":"master","type":"tag"}]}' > "$work/policies.json"
+run masterPolicyWithTheWrongType 1
+expectError "other than master and v*"
+echo "ok: masterPolicyWithTheWrongType"
+
 echo "all release environment scenarios passed"
