@@ -87,6 +87,13 @@ private class Token : Decodable {
     }
 }
 
+private class Named(val id: String, val name: String) : Codable {
+
+    private enum class CodingKeys(val rawValue: String) : CodingKey {
+        id("id"), nameKey("name")
+    }
+}
+
 private data class Renamed(val firstName: String, val skipped: Int = 3) : Codable {
 
     private enum class CodingKeys : CodingKey {
@@ -227,6 +234,13 @@ class JSONDecoderTest {
         )
         assertEquals(rule, JSONDecoder().decode(Rule::class, from = Data(json.utf8)))
         assertEquals("""{"first_name":"Ana"}""", String(decoding = JSONEncoder().encode(Renamed("Ana")), `as` = UTF8::class))
+    }
+
+    @Test
+    fun aCaseThatCannotTakeItsPropertysNameIsWrittenUnderItsKey() {
+        val encoder = JSONEncoder()
+        encoder.outputFormatting = JSONEncoder.OutputFormatting(JSONEncoder.OutputFormatting.sortedKeys)
+        assertEquals("""{"id":"1","name":"Ana"}""", String(decoding = encoder.encode(Named("1", "Ana")), `as` = UTF8::class))
     }
 
     @Test
