@@ -88,6 +88,11 @@ open class UIImage internal constructor(
         return UIImage(source, renderingMode, color, symbolConfiguration, symbolName)
     }
 
+    // An image here is drawn in its whole frame: it has no alignment insets to replace.
+    open fun withAlignmentRectInsets(alignmentInsets: UIEdgeInsets): UIImage {
+        return UIImage(source, renderingMode, tint, symbolConfiguration, symbolName)
+    }
+
     open fun withConfiguration(configuration: Configuration): UIImage {
         val symbol = configuration as? SymbolConfiguration ?: return this
         return UIImage(source, renderingMode, tint, symbolConfiguration?.applying(symbol) ?: symbol, symbolName)
