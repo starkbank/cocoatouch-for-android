@@ -9,6 +9,11 @@ PATCH for backwards-compatible fixes.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-24
+
+### Fixed
+- `JSONEncoder` now writes a property whose `CodingKeys` case has another name (`nameKey("name")` for a property called `name`); it was left out of the JSON.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

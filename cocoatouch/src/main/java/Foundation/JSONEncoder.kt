@@ -76,7 +76,8 @@ private fun encodeObject(value: Any): Map<String, Any?> {
     val result = LinkedHashMap<String, Any?>()
     for (name in names) {
         val property = properties[name] ?: continue
-        val key = if (keys == null) name else keys[name] ?: continue
+        // A case Kotlin cannot name after its property (`nameKey("name")`) is found by its key.
+        val key = if (keys == null) name else keys[name] ?: if (keys.containsValue(name)) name else continue
         property.isAccessible = true
         val encoded = encodeNode(property.call(value))
         if (encoded != null) {
