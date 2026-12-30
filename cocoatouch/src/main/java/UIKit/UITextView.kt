@@ -339,6 +339,11 @@ open class UITextView : UIView, UITextInputTraits, LayoutContentHooks {
         applyColor()
     }
 
+    override fun textMetricsDidChange() {
+        applyFont()
+        super.textMetricsDidChange()
+    }
+
     override var accessibilityLabel: String?
         get() {
             return super.accessibilityLabel
@@ -470,7 +475,7 @@ open class UITextView : UIView, UITextInputTraits, LayoutContentHooks {
         }
         val font = font ?: UIFont.systemFont(ofSize = 12.0)
         editText.typeface = TextRendering.typeface(font)
-        editText.setTextSize(TypedValue.COMPLEX_UNIT_PX, (font.pointSize * TextRendering.scale).toFloat())
+        editText.setTextSize(TypedValue.COMPLEX_UNIT_PX, TextRendering.textPixels(font))
     }
 
     private fun applyColor() {

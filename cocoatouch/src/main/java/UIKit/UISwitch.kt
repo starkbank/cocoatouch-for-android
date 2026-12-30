@@ -104,7 +104,8 @@ open class UISwitch : UIControl {
     }
 
     //
-    // Accessibility: a switch speaks its state and toggles on a double tap
+    // Accessibility: a switch speaks its state and toggles on a double tap. accessibilityValue is
+    // UIKit's "1" or "0"; TalkBack hears a switch that is checked or not.
     //
     override var isAccessibilityElement: Boolean
         get() {
@@ -130,6 +131,11 @@ open class UISwitch : UIControl {
         toggleBySender()
         return true
     }
+
+    override val accessibilityToggleState: Boolean?
+        get() {
+            return isOn
+        }
 
     private fun toggleBySender() {
         setOn(!isOn, animated = true)

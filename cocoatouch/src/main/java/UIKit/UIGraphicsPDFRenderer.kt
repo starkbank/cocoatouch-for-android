@@ -1,6 +1,7 @@
 package UIKit
 
 import Foundation.*
+import UIKit.android.TextRendering
 import UIKit.android.makeData
 import android.graphics.Canvas
 import android.graphics.pdf.PdfDocument
@@ -16,8 +17,12 @@ open class UIGraphicsPDFRenderer(val bounds: CGRect) {
         val context = UIGraphicsPDFRendererContext(document, bounds)
         try {
             // The placeholder is replaced by each page's context.
-            CGContext.withCurrent(CGContext(Canvas())) {
-                actions(context)
+            // A page has its size in points whatever the phone: its text does not follow the
+            // system's font size.
+            TextRendering.withoutFontScale {
+                CGContext.withCurrent(CGContext(Canvas())) {
+                    actions(context)
+                }
             }
             context.endPage()
             val output = ByteArrayOutputStream()

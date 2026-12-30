@@ -28,6 +28,17 @@ open class UILabel : UIView, LayoutContentHooks {
     private var cachedHeight = -1
     // Sizes already measured, by width and line limit: Auto Layout asks the same ones repeatedly.
     private val measured = HashMap<Pair<Double, Int>, CGSize>()
+    private var measuredGeneration = TextRendering.generation
+
+    // What was measured before the system's font size changed is dropped, in a window or not.
+    private fun dropStaleMeasurements() {
+        if (measuredGeneration == TextRendering.generation) {
+            return
+        }
+        measuredGeneration = TextRendering.generation
+        cachedLayout = null
+        measured.clear()
+    }
     private var accessibilityElementStorage: Boolean? = null
     private var accessibilityTraitsStorage: UIAccessibilityTraits? = null
     private lateinit var textView: UILabelTextView
@@ -231,6 +242,11 @@ open class UILabel : UIView, LayoutContentHooks {
         appearanceDidChange()
     }
 
+    override fun textMetricsDidChange() {
+        appearanceDidChange()
+        super.textMetricsDidChange()
+    }
+
     //
     // Drawing, called by the native view
     //
@@ -238,6 +254,7 @@ open class UILabel : UIView, LayoutContentHooks {
         if (isTextEmpty() || widthPixels <= 0) {
             return null
         }
+        dropStaleMeasurements()
         val cached = cachedLayout
         if (cached != null && cachedWidth == widthPixels && cachedHeight == heightPixels) {
             return cached
@@ -318,6 +335,7 @@ open class UILabel : UIView, LayoutContentHooks {
     }
 
     private fun measure(width: Double, maxLines: Int): CGSize {
+        dropStaleMeasurements()
         val key = Pair(width, maxLines)
         val size = measured.getOrPut(key) { TextRendering.size(layout(font, width, maxLines)) }
         return size.copy()
@@ -354,14 +372,20 @@ open class UILabel : UIView, LayoutContentHooks {
         if (numberOfLines == 1) {
             val natural = layout(font, Double.POSITIVE_INFINITY, 1)
             val naturalWidth = TextRendering.size(natural).width
-            val factor = max(smallest, min(1.0, width / max(naturalWidth, 0.001)))
-            return layout(font.withSize(font.pointSize * factor), width, 1)
+            var factor = max(smallest, min(1.0, width / max(naturalWidth, 0.001)))
+            var result = layout(font.shrunk(to = font.pointSize * factor), width, 1)
+            // Glyphs are whole pixels wide, so a text is not exactly as many times narrower as its font.
+            while (factor > smallest && overflows(result, width, Double.POSITIVE_INFINITY)) {
+                factor = max(smallest, factor - 0.02)
+                result = layout(font.shrunk(to = font.pointSize * factor), width, 1)
+            }
+            return result
         }
         var factor = 1.0
         var result = fittedLayout(font, width, height)
         while (factor > smallest && overflows(result, width, height)) {
             factor = max(smallest, factor - 0.05)
-            result = fittedLayout(font.withSize(font.pointSize * factor), width, height)
+            result = fittedLayout(font.shrunk(to = font.pointSize * factor), width, height)
         }
         return result
     }
