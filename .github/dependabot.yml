@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # The actions are pinned by commit SHA, so a version bump has to be a pull request.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

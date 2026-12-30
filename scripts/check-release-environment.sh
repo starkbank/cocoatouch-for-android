@@ -39,5 +39,9 @@ hasPolicy() {
 hasPolicy master branch || fail "environment $environment has no deployment policy for branch master"
 hasPolicy 'v*' tag || fail "environment $environment has no deployment policy for tag v*"
 
+# A wider policy (a "*" branch, say) would let any ref deploy, so exactly these two are allowed.
+extraCount=$(printf '%s' "$policies" | jq '[.branch_policies[]? | select(((.name == "master" and .type == "branch") or (.name == "v*" and .type == "tag")) | not)] | length')
+[ "$extraCount" -eq 0 ] || fail "environment $environment has deployment policies other than master and v*"
+
 [ "$failed" -eq 0 ] || exit 1
 echo "environment $environment protected: reviewers, prevent_self_review, policies master + v*"

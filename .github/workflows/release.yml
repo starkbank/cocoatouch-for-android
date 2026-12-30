@@ -9,66 +9,154 @@ on:
         description: Version for the dry-run bundle
         default: 0.0.0-dryrun
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: release-${{ github.event_name }}
+  group: release-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   preflight:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: sh scripts/check-release-environment.sh "$GITHUB_REPOSITORY" maven-central
         env:
           GH_TOKEN: ${{ github.token }}
-  publish:
-    needs: preflight
+
+  # The tests and the lint are the ci workflow's: one definition for the pull requests and for the release.
+  ci:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  # Builds the bundle without a signature and with no secret in reach: the build runs third-party code.
+  package:
+    needs: ci
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    environment: maven-central
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      deployment: ${{ steps.meta.outputs.deployment }}
+      sha256: ${{ steps.bundle.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
       - run: echo "$(curl -sfL https://services.gradle.org/distributions/gradle-8.13-wrapper.jar.sha256)  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
-      - if: github.event_name == 'workflow_dispatch'
+      # A tag name can hold $ ( ) ; and | (git allows them): it only travels through env and is only ever quoted.
+      - id: meta
         env:
+          EVENT_NAME: ${{ github.event_name }}
           VERSION_INPUT: ${{ inputs.version }}
+          TAG: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
         run: |
-          [[ "$VERSION_INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.]+$ ]]
-          echo "VERSION=$VERSION_INPUT" >> "$GITHUB_ENV"
-          echo "DEPLOYMENT=cocoatouch-$VERSION_INPUT-dryrun-$GITHUB_RUN_ID" >> "$GITHUB_ENV"
-      - if: github.event_name == 'release'
-        run: |
-          VERSION=$(sed -n 's/^VERSION_NAME=//p' gradle.properties)
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]
-          test "$GITHUB_REF_NAME" = "v$VERSION"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "DEPLOYMENT=cocoatouch-$VERSION" >> "$GITHUB_ENV"
-      - if: github.event_name == 'release'
-        run: |
-          git fetch --no-tags origin master
-          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD
-          awk -v heading="## [$VERSION]" 'index($0, heading) == 1 { found = 1 } END { exit !found }' CHANGELOG.md
-      - run: ./gradlew --no-daemon :cocoatouch:testDebugUnitTest
-      - run: ./gradlew --no-daemon :cocoatouch:centralBundle -PVERSION_NAME="$VERSION"
+          set -eu
+          fail() { echo "::error::$1"; exit 1; }
+          if [ "$EVENT_NAME" = "release" ]; then
+              version=$(sed -n 's/^VERSION_NAME=//p' gradle.properties)
+              [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || fail "VERSION_NAME in gradle.properties is not MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-suffix"
+              [ "$TAG" = "v$version" ] || fail "The tag is not v$version, the version in gradle.properties"
+              awk -v heading="## [$version]" 'index($0, heading) == 1 { found = 1 } END { exit !found }' CHANGELOG.md || fail "CHANGELOG.md has no heading for $version"
+              git fetch --no-tags origin master || fail "Could not fetch master"
+              git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || fail "The tagged commit is not in master"
+              deployment="cocoatouch-$version"
+          else
+              # A dry run is named so that it can never be mistaken for a real version, even if its drop fails.
+              [[ "$VERSION_INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dryrun[0-9A-Za-z.]*$ ]] || fail "A dry-run version looks like 0.0.0-dryrun"
+              version=$VERSION_INPUT
+              deployment="cocoatouch-$version-dryrun-$RUN_ID"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "deployment=$deployment" >> "$GITHUB_OUTPUT"
+      - run: ./gradlew --no-daemon :cocoatouch:centralBundle -PVERSION_NAME="$VERSION" -PunsignedBundle
         env:
-          ORG_GRADLE_PROJECT_signingKey: ${{ secrets.GPG_PRIVATE_KEY }}
-          ORG_GRADLE_PROJECT_signingPassword: ${{ secrets.GPG_PASSPHRASE }}
-      - run: sh scripts/verify-central-bundle.sh cocoatouch/build/distributions/central-bundle.zip "$VERSION"
-      - run: test "$(unzip -Z1 cocoatouch/build/distributions/central-bundle.zip | grep -c '\.asc$')" = "5"
-      - run: sh scripts/upload-central-bundle.sh cocoatouch/build/distributions/central-bundle.zip "$DEPLOYMENT" "$MODE" "$VERSION"
+          VERSION: ${{ steps.meta.outputs.version }}
+      - run: sh scripts/verify-central-bundle.sh cocoatouch/build/distributions/central-bundle.zip "$VERSION" --unsigned
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+      - id: bundle
+        run: |
+          set -eu
+          sha256=$(sha256sum cocoatouch/build/distributions/central-bundle.zip | cut -d ' ' -f 1)
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "central-bundle.zip $sha256" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: central-bundle
+          path: cocoatouch/build/distributions/central-bundle.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job with the environment and the secrets. It runs no Gradle and no dependency code: only the repository's shell
+  # scripts, gpg, curl and jq, on a bundle whose digest is the one the package job computed.
+  publish:
+    needs: [preflight, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: maven-central
+      url: https://central.sonatype.com/artifact/com.starkbank/cocoatouch/${{ needs.package.outputs.version }}
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+      DEPLOYMENT: ${{ needs.package.outputs.deployment }}
+      SHA256: ${{ needs.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: central-bundle
+          path: bundle
+      - run: |
+          set -eu
+          test "$(find bundle -type f | wc -l | tr -d ' ')" -eq 1
+          echo "$SHA256  bundle/central-bundle.zip" | sha256sum -c -
+      # Whatever else the build left in the zip would reach the signer's hands: only the five artifacts and their checksums pass.
+      - run: sh scripts/verify-central-bundle.sh bundle/central-bundle.zip "$VERSION" --unsigned
+      - env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          GPG_KEY_FINGERPRINT: ${{ vars.GPG_KEY_FINGERPRINT }}
+        run: |
+          failed=0
+          for name in GPG_PRIVATE_KEY GPG_PASSPHRASE CENTRAL_USERNAME CENTRAL_PASSWORD GPG_KEY_FINGERPRINT; do
+              value=${!name}
+              if [ -z "${value//[[:space:]]/}" ]; then
+                  echo "::error::$name is missing in the maven-central environment"
+                  failed=1
+              fi
+          done
+          if [ -n "${GPG_KEY_FINGERPRINT//[[:space:]]/}" ] && ! [[ "$GPG_KEY_FINGERPRINT" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+              echo "::error::GPG_KEY_FINGERPRINT must be 40 hexadecimal characters"
+              failed=1
+          fi
+          [ "$failed" -eq 0 ]
+      - run: sh scripts/sign-central-bundle.sh bundle/central-bundle.zip "$GPG_KEY_FINGERPRINT" "$VERSION"
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          GPG_KEY_FINGERPRINT: ${{ vars.GPG_KEY_FINGERPRINT }}
+      - run: sh scripts/verify-central-bundle.sh bundle/central-bundle.zip "$VERSION"
+      - run: sh scripts/upload-central-bundle.sh bundle/central-bundle.zip "$DEPLOYMENT" "$MODE" "$VERSION"
         env:
           MODE: ${{ github.event_name == 'release' && 'keep' || 'drop' }}
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}

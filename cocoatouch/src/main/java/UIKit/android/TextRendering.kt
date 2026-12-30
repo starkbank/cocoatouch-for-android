@@ -8,6 +8,7 @@ import UIKit.NSUnderlineStyle
 import UIKit.UIColor
 import UIKit.UIFont
 import UIKit.UIScreen
+import android.annotation.SuppressLint
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.Layout
@@ -111,6 +112,9 @@ internal object TextRendering {
         val limit = if (rounded >= natural - 1) max(rounded, natural) else rounded
         // A clipped line never wraps, but is still aligned in the room it has (a centred initial).
         val layoutWidth = max(1, if (lineBreakMode == NSLineBreakMode.byClipping && maxLines == 1) max(natural, limit) else limit)
+        // Lint wants LineBreaker's constants for setBreakStrategy, which is API 29 and minSdk is 26; Layout's are
+        // aliases of them, with the same values.
+        @SuppressLint("WrongConstant")
         val builder = StaticLayout.Builder.obtain(text, 0, text.length, paint, layoutWidth)
             .setIncludePad(false)
             .setAlignment(alignmentOf(alignment))
