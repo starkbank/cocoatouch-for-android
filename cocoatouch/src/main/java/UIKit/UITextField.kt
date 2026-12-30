@@ -529,6 +529,11 @@ open class UITextField : UIControl, UITextInputTraits, LayoutContentHooks {
             }
         }
 
+    override fun textMetricsDidChange() {
+        applyFont()
+        super.textMetricsDidChange()
+    }
+
     override fun tintColorDidChange() {
         super.tintColorDidChange()
         applyCursor()
@@ -873,7 +878,7 @@ open class UITextField : UIControl, UITextInputTraits, LayoutContentHooks {
         if (editText.typeface != typeface) {
             editText.typeface = typeface
         }
-        val size = (font.pointSize * TextRendering.scale).toFloat()
+        val size = TextRendering.textPixels(font)
         if (editText.textSize != size) {
             editText.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
         }
@@ -896,7 +901,7 @@ open class UITextField : UIControl, UITextInputTraits, LayoutContentHooks {
             return font
         }
         val fitted = floor(font.pointSize * available / width * 2) / 2
-        return font.withSize(max(fitted, max(minimumFontSize, smallestFontSize)))
+        return font.shrunk(to = max(fitted, max(minimumFontSize, smallestFontSize)))
     }
 
     private fun applyColors() {

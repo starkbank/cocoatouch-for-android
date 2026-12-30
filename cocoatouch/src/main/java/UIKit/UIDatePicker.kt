@@ -231,7 +231,8 @@ open class UIDatePicker : UIControl {
             else -> {
                 val text = shownText()
                 val width = NSString(text).size(withAttributes = mapOf(NSAttributedString.Key.font to pillFont)).width
-                makeSize(width + pillPadding * 2, pillHeight)
+                // Taller than UIKit's pill when the system's font size makes its text taller.
+                makeSize(width + pillPadding * 2, maxOf(pillHeight, pillFont.lineHeight + pillPadding))
             }
         }
     }

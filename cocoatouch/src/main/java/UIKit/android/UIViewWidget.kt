@@ -38,6 +38,10 @@ class UIViewWidget(context: Context, val owner: UIView) : ViewGroup(context) {
     var nativeView: View? = null
         private set
 
+    // The native view is TalkBack's node for the owner (a field's EditText).
+    internal var isNativeViewAccessible = false
+        private set
+
     // Whether touches on the owner also reach the native view (an EditText needs them; a TextView
     // that only shows text does not mind).
     var forwardsTouchesToNativeView = true
@@ -67,6 +71,7 @@ class UIViewWidget(context: Context, val owner: UIView) : ViewGroup(context) {
     fun installNativeView(view: View, isAccessible: Boolean = false) {
         removeNativeView()
         nativeView = view
+        isNativeViewAccessible = isAccessible
         if (!isAccessible) {
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
@@ -78,6 +83,7 @@ class UIViewWidget(context: Context, val owner: UIView) : ViewGroup(context) {
         val view = nativeView ?: return
         removeView(view)
         nativeView = null
+        isNativeViewAccessible = false
     }
 
     // The native view's size, in points, for a proposed size in points: a dimension of
@@ -443,13 +449,29 @@ class UIViewWidget(context: Context, val owner: UIView) : ViewGroup(context) {
     //
     internal fun accessibilityDidChange() {
         importantForAccessibility = when {
-            owner.accessibilityElementsHidden -> View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            owner.accessibilityElementsHidden || owner.isCoveredByPresentation -> View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             owner.isAccessibilityElement -> View.IMPORTANT_FOR_ACCESSIBILITY_YES
             else -> View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         if (isAttachedToWindow) {
             sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
         }
+    }
+
+    // TalkBack's focus on the owner: on the native view when that is its node.
+    private val accessibilityNode: View
+        get() {
+            return nativeView?.takeIf { isNativeViewAccessible } ?: this
+        }
+
+    internal val hasAccessibilityFocus: Boolean
+        get() {
+            return accessibilityNode.isAccessibilityFocused
+        }
+
+    // Moves TalkBack's focus to the owner; false when TalkBack is off or the widget is in no window.
+    internal fun takeAccessibilityFocus(): Boolean {
+        return accessibilityNode.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
     }
 
     private inner class WidgetAccessibility : AccessibilityDelegate() {
@@ -462,7 +484,9 @@ class UIViewWidget(context: Context, val owner: UIView) : ViewGroup(context) {
             }
             val traits = owner.accessibilityTraits
             val label = owner.accessibilityLabel
-            val value = owner.accessibilityValue
+            // A switch is checked or not: UIKit's "1" or "0" is not read out as its state.
+            val isOn = owner.accessibilityToggleState
+            val value = owner.accessibilityValue?.takeUnless { isOn != null && (it == "1" || it == "0") }
             info.contentDescription = listOfNotNull(label, value?.takeIf { Build.VERSION.SDK_INT < 30 }).joinToString(", ")
             if (Build.VERSION.SDK_INT >= 30 && value != null) {
                 info.stateDescription = value
@@ -471,6 +495,7 @@ class UIViewWidget(context: Context, val owner: UIView) : ViewGroup(context) {
                 info.hintText = owner.accessibilityHint
             }
             info.className = when {
+                isOn != null -> "android.widget.Switch"
                 traits.contains(UIAccessibilityTraits.button) || owner is UIControl -> "android.widget.Button"
                 traits.contains(UIAccessibilityTraits.image) -> "android.widget.ImageView"
                 traits.contains(UIAccessibilityTraits.staticText) -> "android.widget.TextView"
@@ -482,8 +507,18 @@ class UIViewWidget(context: Context, val owner: UIView) : ViewGroup(context) {
                 info.isHeading = traits.contains(UIAccessibilityTraits.header)
                 info.isScreenReaderFocusable = true
             }
-            info.isClickable = true
-            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+            if (isOn != null) {
+                info.isCheckable = true
+                info.isChecked = isOn
+            }
+            // Only what a double tap does something to offers it: a text that just reads is not
+            // announced as one to activate. A disabled one keeps its role and loses the action, as
+            // an Android view does.
+            val isActionable = isActionable(traits)
+            info.isClickable = isActionable
+            if (isActionable && info.isEnabled) {
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+            }
             owner.accessibilityCustomActions?.forEachIndexed { index, action ->
                 info.addAction(AccessibilityNodeInfo.AccessibilityAction(customActionBase + index, action.name))
             }
@@ -513,16 +548,36 @@ class UIViewWidget(context: Context, val owner: UIView) : ViewGroup(context) {
             control.sendActions(`for` = UIControl.Event.touchUpInside)
             return true
         }
+        val activate = tapActivation() ?: return false
+        activate()
+        return true
+    }
+
+    // What a tap on the owner reaches first on the way up: an enabled tap recognizer, or the table
+    // or collection that selects the row the owner is in.
+    private fun tapActivation(): (() -> Unit)? {
         var view: UIView? = owner
         while (view != null) {
-            val tap = view.gestureRecognizerList.firstOrNull { it is UITapGestureRecognizer && it.isEnabled }
+            val above = view
+            val tap = above.gestureRecognizerList.firstOrNull { it is UITapGestureRecognizer && it.isEnabled }
             if (tap != null) {
-                tap.fireAsActivation()
-                return true
+                return { tap.fireAsActivation() }
             }
-            view = view.superview
+            if (above.selectsRow(containing = owner)) {
+                return { above.selectRow(containing = owner) }
+            }
+            view = above.superview
         }
-        return false
+        return null
+    }
+
+    // Whether activating the owner does anything: a control, a button or a link by its traits, an
+    // accessibilityActivate of its own, a tap recognizer on it or above it, or a row that selects.
+    private fun isActionable(traits: UIAccessibilityTraits): Boolean {
+        if (owner is UIControl || traits.contains(UIAccessibilityTraits.button) || traits.contains(UIAccessibilityTraits.link)) {
+            return true
+        }
+        return activatesItself(owner.javaClass) || tapActivation() != null
     }
 
     companion object {
@@ -543,6 +598,14 @@ class UIViewWidget(context: Context, val owner: UIView) : ViewGroup(context) {
         private const val customActionBase = 0x0C0C0000
 
         private val drawingClasses = java.util.concurrent.ConcurrentHashMap<Class<*>, Boolean>()
+        private val activatingClasses = java.util.concurrent.ConcurrentHashMap<Class<*>, Boolean>()
+
+        // Whether a UIView subclass overrides accessibilityActivate().
+        private fun activatesItself(type: Class<*>): Boolean {
+            return activatingClasses.getOrPut(type) {
+                runCatching { type.getMethod("accessibilityActivate").declaringClass != UIView::class.java }.getOrDefault(false)
+            }
+        }
 
         // Whether a UIView subclass overrides draw(_ rect:): only those get a CGContext.
         private fun drawsItself(type: Class<*>): Boolean {

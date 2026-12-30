@@ -11,7 +11,6 @@ import UIKit.UIResponder
 import UIKit.UIScene
 import UIKit.UISceneDelegate
 import UIKit.UIScreen
-import UIKit.UISheetPresentationController
 import UIKit.UIStatusBarStyle
 import UIKit.UIView
 import UIKit.UIViewController
@@ -53,7 +52,11 @@ import java.util.function.Consumer
 // resigning active, as iOS does for Control Center or Face ID; stopped is the background.
 //
 // It is never recreated (it handles every configuration change). A process Android killed starts
-// again from the app delegate, as an iOS relaunch does.
+// again from the app delegate, as an iOS relaunch does. A link is handed over once, as on iOS: not
+// again by the Intent a restored Activity still has.
+//
+// Text follows the system's font size (TextRendering.textPixels) unless the application meta-data
+// `UIFontScaleAllowed` is false; a change of it, or of the display size, measures every text again.
 //
 // The window is secure: no screenshot, recording, cast or Recents thumbnail shows it, accessibility
 // services that are not tools for the person cannot read it, and touches that come through another
@@ -74,6 +77,7 @@ open class UIActivity : AppCompatActivity() {
     private var animationCallback: Any? = null
     private var isAnimationCallbackRegistered = false
     private var interactivePop: UINavigationController? = null
+    private var isBackUpdatePending = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Nothing of a previous Activity is restored: UIKit's state lives in the process.
@@ -91,6 +95,8 @@ open class UIActivity : AppCompatActivity() {
             window.decorView.isForceDarkAllowed = false
         }
         protectScreen()
+        TextRendering.followsFontScale = metaData()?.getBoolean(fontScaleAllowedKey, true) ?: true
+        noteTextMetrics(resources.configuration)
         host = FrameLayout(this)
         host.clipChildren = false
         // A tapjacking overlay (another app's window over this one) never reaches a control.
@@ -99,10 +105,11 @@ open class UIActivity : AppCompatActivity() {
         observeInsets()
         observeBack()
         observeCapture()
+        val link = newLink(savedInstanceState)
         val isFirstLaunch = !isLaunched
         if (isFirstLaunch) {
             isLaunched = true
-            launch()
+            launch(link)
         }
         hostVisibleWindows()
         statusBarAppearanceDidChange()
@@ -111,7 +118,7 @@ open class UIActivity : AppCompatActivity() {
             didLaunch(launched)
         }
         if (!isFirstLaunch) {
-            openLinks(intent)
+            openLinks(link)
         }
     }
 
@@ -134,6 +141,11 @@ open class UIActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         stopObservingCapture()
+        // An Activity that is finished gets no answer any more: what waited for one is let go,
+        // unless another Activity has taken its place and waits for its own.
+        if (isFinishing && current === this) {
+            UIApplication.shared.activityResultHandlers.clear()
+        }
         for (index in host.childCount - 1 downTo 0) {
             host.removeViewAt(index)
         }
@@ -147,7 +159,7 @@ open class UIActivity : AppCompatActivity() {
     //
     // Launch
     //
-    private fun launch() {
+    private fun launch(intent: Intent?) {
         val application = UIApplication.shared
         val delegate = makeDelegate()
         application.delegate = delegate
@@ -168,6 +180,18 @@ open class UIActivity : AppCompatActivity() {
     //
     // Links
     //
+    // The Intent this Activity starts with, when it is a new one. Android gives the same Intent
+    // again to an Activity it restores (with its saved state: recreated in a running process, or
+    // started again after the process died) and to a task opened from Recents; that link was
+    // already handed over, and iOS hands it over once.
+    private fun newLink(savedInstanceState: Bundle?): Intent? {
+        val intent = intent ?: return null
+        if (savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) {
+            return null
+        }
+        return intent
+    }
+
     // An Intent that reaches an Activity already launched (a new Activity of a running process, or
     // onNewIntent) is scene(_:openURLContexts:), or scene(_:continue:) when it is a web link; the one
     // that launched the process is in the connection options.
@@ -242,11 +266,14 @@ open class UIActivity : AppCompatActivity() {
     }
 
     private fun delegateClassName(): String {
+        return metaData()?.getString(delegateKey) ?: defaultDelegate
+    }
+
+    private fun metaData(): Bundle? {
         return try {
-            val info = packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA)
-            info.metaData?.getString(delegateKey) ?: defaultDelegate
+            packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData
         } catch (error: PackageManager.NameNotFoundException) {
-            defaultDelegate
+            null
         }
     }
 
@@ -301,6 +328,7 @@ open class UIActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        cancelBackPreview()
         val application = UIApplication.shared
         val scene = application.connectedScenes.first()
         if (application.applicationState != UIApplication.State.background) {
@@ -347,7 +375,34 @@ open class UIActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        noteTextMetrics(newConfig)
         host.requestLayout()
+    }
+
+    // The font size and the display size text was last measured at are the process's: its views
+    // outlive an Activity, so one created after a change measures them again, as one that hears it.
+    private fun noteTextMetrics(configuration: Configuration) {
+        if (configuration.fontScale == measuredFontScale && configuration.densityDpi == measuredDensityDpi) {
+            return
+        }
+        measuredFontScale = configuration.fontScale
+        measuredDensityDpi = configuration.densityDpi
+        TextRendering.generation += 1
+        if (isLaunched) {
+            textMetricsDidChange()
+        }
+    }
+
+    // Every window of the scene, and the views its controllers keep off it (under the top of a
+    // navigation, under a full screen presentation). A view in no window is told when it enters one.
+    private fun textMetricsDidChange() {
+        val scene = UIApplication.shared.connectedScenes.first() as UIWindowScene
+        for (window in scene.windows) {
+            window.textMetricsDidChange()
+            for (controller in window.shownControllers()) {
+                controller.textMetricsDidChange()
+            }
+        }
     }
 
     //
@@ -497,56 +552,42 @@ open class UIActivity : AppCompatActivity() {
     }
 
     //
-    // Back: what a swipe back or a swipe down does on iOS
+    // Back: Android's gesture and button, which UIKit does not have
     //
-    private sealed class BackTarget {
-        class Pop(val navigation: UINavigationController) : BackTarget()
-        class Dismiss(val presentation: UISheetPresentationController) : BackTarget()
-        // A full screen presentation: iOS has no gesture to close it, so back does nothing.
-        object Hold : BackTarget()
-    }
-
-    // Null at the root with nothing to pop: Android then sends the app to the background.
-    private fun backTarget(): BackTarget? {
-        val window = keyWindow ?: return null
-        val top = window.shownControllers().lastOrNull() ?: return null
-        if (top.isBeingPresented || top.isBeingDismissed) {
-            return BackTarget.Hold
-        }
-        val navigation = navigationOnScreen(top)
-        if (navigation != null) {
-            return BackTarget.Pop(navigation)
-        }
-        if (top.presentingViewController == null) {
-            return null
-        }
-        val sheet = top.presentationController as? UISheetPresentationController ?: return BackTarget.Hold
-        return BackTarget.Dismiss(sheet)
-    }
-
-    // The innermost navigation on screen in controller that would pop for a swipe back.
-    private fun navigationOnScreen(controller: UIViewController): UINavigationController? {
-        val view = controller.viewIfLoaded ?: return null
-        for (child in controller.children.reversed()) {
-            if (child.viewIfLoaded?.isDescendant(of = view) != true || child.viewIfLoaded?.window == null) {
-                continue
-            }
-            val inner = navigationOnScreen(child)
-            if (inner != null) {
-                return inner
-            }
-        }
-        val navigation = controller as? UINavigationController ?: return null
-        return if (navigation.canPopInteractively) navigation else null
-    }
-
+    // BackRoute says what Back acts on and whether the app allows it. The animation is apart: a pop
+    // is previewed under the finger (Android 14+) only when it is allowed as the gesture starts, and
+    // the route is read again before the pop is carried out, so a write that began or a screen that
+    // changed while the finger was down puts the preview back.
     private fun handleBack() {
-        when (val target = backTarget()) {
-            is BackTarget.Pop -> target.navigation.popViewController(animated = true)
-            is BackTarget.Dismiss -> target.presentation.dismissByPerson()
-            is BackTarget.Hold -> {}
-            null -> moveTaskToBack(true)
+        if (dismissKeyboard()) {
+            return
         }
+        when (val route = BackRoute.resolve(keyWindow)) {
+            is BackRoute.Pop -> route.navigation.popViewController(animated = true)
+            is BackRoute.Dismiss -> route.presentation.dismissByPerson()
+            is BackRoute.Perform -> route.action()
+            is BackRoute.Hold -> {}
+            is BackRoute.ToSystem -> moveTaskToBack(true)
+        }
+    }
+
+    // The keyboard goes first, as on Android: the IME, or an input view standing where it would be.
+    private val isKeyboardUp: Boolean
+        get() {
+            return Keyboard.height > 0 && UIResponder.current != null
+        }
+
+    private fun dismissKeyboard(): Boolean {
+        if (!isKeyboardUp) {
+            return false
+        }
+        return keyWindow?.endEditing(true) ?: false
+    }
+
+    private fun cancelBackPreview() {
+        val navigation = interactivePop ?: return
+        interactivePop = null
+        navigation.endInteractivePop(completes = false)
     }
 
     private fun observeBack() {
@@ -554,9 +595,17 @@ open class UIActivity : AppCompatActivity() {
             val callback = object : OnBackAnimationCallback {
 
                 override fun onBackStarted(backEvent: BackEvent) {
-                    val target = backTarget() as? BackTarget.Pop ?: return
-                    if (target.navigation.beginInteractivePop()) {
-                        interactivePop = target.navigation
+                    // A preview Android never ended (the gesture was interrupted) goes back first.
+                    val route = if (isKeyboardUp) null else BackRoute.resolve(keyWindow) as? BackRoute.Pop
+                    // A preview Android never ended is kept when this Back shows the same, and put
+                    // back when it does not.
+                    if (route != null && route.navigation === interactivePop) {
+                        return
+                    }
+                    cancelBackPreview()
+                    route ?: return
+                    if (route.navigation.beginInteractivePop(isForced = route.isForced)) {
+                        interactivePop = route.navigation
                     }
                 }
 
@@ -566,18 +615,22 @@ open class UIActivity : AppCompatActivity() {
 
                 override fun onBackInvoked() {
                     val navigation = interactivePop
-                    if (navigation != null) {
-                        interactivePop = null
-                        navigation.endInteractivePop(completes = true)
+                    if (navigation == null) {
+                        handleBack()
                         return
                     }
-                    handleBack()
+                    interactivePop = null
+                    val route = BackRoute.resolve(keyWindow)
+                    navigation.endInteractivePop(completes = (route as? BackRoute.Pop)?.navigation === navigation)
+                    // The screen took Back for itself under the finger: the pop is put back and
+                    // the Back that was made is still its to answer.
+                    if (route is BackRoute.Perform) {
+                        route.action()
+                    }
                 }
 
                 override fun onBackCancelled() {
-                    val navigation = interactivePop ?: return
-                    interactivePop = null
-                    navigation.endInteractivePop(completes = false)
+                    cancelBackPreview()
                 }
             }
             animationCallback = callback
@@ -594,10 +647,27 @@ open class UIActivity : AppCompatActivity() {
         updateBack()
     }
 
-    // The app takes back only while it has something to do with it, so at the root Android plays its
-    // own animation and sends the app to the background (Android 12+; before, the app does it).
-    private fun updateBack() {
-        val handles = backTarget() != null || Build.VERSION.SDK_INT < 31
+    // What is on show changed with no transition of this module (a container swapped its children):
+    // read once, after the changes of this turn of the main queue.
+    internal fun setNeedsBackUpdate() {
+        if (isBackUpdatePending) {
+            return
+        }
+        isBackUpdatePending = true
+        AnimationClock.post {
+            isBackUpdatePending = false
+            updateBack()
+        }
+    }
+
+    // The app takes Back while it has a route of its own, held ones included, or a keyboard to
+    // close, so only at the root does Android play its own animation and send the app to the background (Android 12+; before,
+    // the app does it).
+    internal fun updateBack() {
+        if (!::host.isInitialized || isDestroyed) {
+            return
+        }
+        val handles = BackRoute.resolve(keyWindow) !is BackRoute.ToSystem || isKeyboardUp || Build.VERSION.SDK_INT < 31
         backCallback?.isEnabled = handles
         if (Build.VERSION.SDK_INT < 34) {
             return
@@ -635,12 +705,7 @@ open class UIActivity : AppCompatActivity() {
 
     // The application meta-data UIScreenCaptureAllowed, true only in a debug build's manifest.
     private fun isScreenCaptureAllowed(): Boolean {
-        return try {
-            val info = packageManager.getApplicationInfo(packageName, PackageManager.GET_META_DATA)
-            info.metaData?.getBoolean(captureAllowedKey, false) ?: false
-        } catch (error: PackageManager.NameNotFoundException) {
-            false
-        }
+        return metaData()?.getBoolean(captureAllowedKey, false) ?: false
     }
 
     //
@@ -700,6 +765,10 @@ open class UIActivity : AppCompatActivity() {
         private const val delegateKey = "UIApplicationDelegate"
         private const val defaultDelegate = "AppDelegate"
         private const val captureAllowedKey = "UIScreenCaptureAllowed"
+        private const val fontScaleAllowedKey = "UIFontScaleAllowed"
+
+        private var measuredFontScale = 1f
+        private var measuredDensityDpi = 0
 
         // The process launched the app delegate once; a new Activity shows the same windows.
         private var isLaunched = false

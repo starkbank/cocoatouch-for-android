@@ -31,11 +31,12 @@ Use these forms; do not invent others. New ones are added here when they are dec
 - A view that shows a native Android view installs it with `widget.installNativeView(view)`: it fills the bounds, under the subviews and the layer's sublayers. `widget.forwardsTouchesToNativeView` (default true) sends it the touches that hit the view; `installNativeView(view, isAccessible = true)` leaves it to TalkBack.
 - Its size for Auto Layout: override `intrinsicContentSize` (`widget.nativeSizeThatFits(size)` measures the native view in points) and `sizeThatFits(_:)`; call `invalidateIntrinsicContentSize()` when the content changes.
 - Tint: override `tintColorDidChange()` (called when the inherited `tintColor` changes); state: override `isEnabled`/`isHighlighted`/`isSelected` and call `super`; report changes with `sendActions(for = .valueChanged / .editingChanged)`.
-- Images: `image.draw(canvas, dst, tintColor)` draws in pixels; `image.isTemplate` says whether the tint colours it. Fonts: `font.typeface`, size `font.pointSize * UIScreen.main.scale` px.
+- Images: `image.draw(canvas, dst, tintColor)` draws in pixels; `image.isTemplate` says whether the tint colours it. Fonts: `font.typeface`, size `font.pixelSize` px (sp: it follows the system's font size); a view that keeps what it measured of a text drops it in `textMetricsDidChange()`.
 - A view controller sets `view.owningController` (next responder) and `willLayoutSubviews`/`didLayoutSubviews` (its layout callbacks); a window sets its root's insets with `UIViewLayout.setSafeAreaInsets(root, insets)`.
 - A child controller appears and disappears when its view enters or leaves the window (`UIView` tells the owning controller); a container that runs its own transitions overrides `managesChildAppearance` (as `UINavigationController` does).
 - The keyboard has one owner, `UIKit.android.Keyboard`: the Activity's IME insets and `InputViewPresenter` (a responder's `inputView`) both move it, so `keyboardLayoutGuide` and the keyboard notifications are the same for both.
 - A presentation that dims the screen (`dimsPresenter`, a sheet) sets the presenter's view to `tintAdjustmentMode = .dimmed` until it goes.
+- A view that is on or off answers `accessibilityToggleState`, so TalkBack hears a switch that is checked or not; a view TalkBack activates by something other than a control's action, a tap recognizer or the `button` or `link` trait overrides `accessibilityActivate()`.
 - A layer that shows a native Android view (the camera's preview) overrides `didMoveToSuperlayer()` and installs the view in the widget of its superlayer's view.
 - `UIViewWidget.contentClassNames` lists the Android views that draw what a UIView shows (a label's text, an image view's picture, a field, a picker, a PDF's pages). None but the field is a `TextView` or an `ImageView`, so whatever hides content by view class (a session replay) is given this list. A new view that draws content goes in it.
 
@@ -47,13 +48,67 @@ UIKit reads these from the app's manifest (`<application>`, `<meta-data android:
 - `UIUserInterfaceStyle`: `Light` or `Dark`, as in Info.plist.
 - `CFBundleIconName`: the app icon of the asset catalog this build uses (Xcode's `ASSETCATALOG_COMPILER_APPICON_NAME`). `Bundle.main.infoDictionary["CFBundleIcons"]` then has Info.plist's shape (`CFBundlePrimaryIcon` with `CFBundleIconName` and `CFBundleIconFiles`), and `UIImage(named:)` finds an `.appiconset` by that name.
 - The `<queries>` package names stand for Info.plist's `LSApplicationQueriesSchemes` (`Bundle.main.object(forInfoDictionaryKey: "LSApplicationQueriesSchemes")`): the apps the system lets this one ask about, by package instead of by scheme.
+- `UIFontScaleAllowed`: `false` keeps text in dp whatever the system's font size (see Text size). Default `true`.
 - `UIScreenCaptureAllowed`: `true` lifts the window's screen protection. By default `UIActivity`'s window is secure: `FLAG_SECURE` (no screenshot, recording, cast, nor a non-secure display), no Recents thumbnail (Android 13+), and its content is sensitive for accessibility (Android 14+: only services that declare themselves accessibility tools read it). Declare it only in a debug-only manifest (the app's `Debug/AndroidManifest.xml`), never in a release build. Independently of it, the root widget filters touches that come through another app's window (`filterTouchesWhenObscured`), and `UIScreen.main.isCaptured` still reports an Android 15 recording or a presentation display, so the app's own masking runs too.
+
+## Android's Back
+
+UIKit has no Back. `UIActivity` gives Android's gesture and button a route, asks the app whether it may go, and holds what may not: Back never falls through to what is behind (the sheet a navigation is in, the task).
+
+| What is on show | Back |
+|---|---|
+| A navigation with something under its top | pops it while its swipe back is enabled (`interactivePopGestureRecognizer`, `interactiveContentPopGestureRecognizer` and the edge pan's delegate); held while they are off |
+| A sheet | closes it as a swipe down does: `isModalInPresentation` holds it and its delegate hears `presentationControllerDidAttemptToDismiss` |
+| A full screen presentation | held: iOS has no gesture to close it |
+| The root | Android's own: the app goes to the background |
+| The keyboard, over any of them | goes first |
+
+A screen that needs another answer implements `UIKit.android.UIBackPolicyProvider`. The innermost controller on show that answers anything but `automatic` decides:
+
+```kotlin
+class TransferStepsViewController : UIViewController(), UIBackPolicyProvider {
+
+    override fun backPolicy(): UIBackPolicy {
+        if (isSending) {
+            return UIBackPolicy.hold
+        }
+        if (stepIndex > 0) {
+            return UIBackPolicy.perform { this.showStep(this.stepIndex - 1) }
+        }
+        return UIBackPolicy.perform { this.askToLeave() }
+    }
+}
+```
+
+- `automatic`: the table above. `hold`: nothing happens. `pop`: the navigation on show pops even with its swipe back off. `perform { }`: the app's own, once for each Back (the previous step, a close that asks first). `system`: the app goes to the background.
+- `backPolicy()` is asked when Back starts, again before it is carried out and whenever what is on show changes: it answers for the state now and changes nothing. A policy that starts or stops answering `system` calls `setNeedsBackPolicyUpdate()`, since Android is told before the gesture whether the app takes Back.
+- On Android 14+ a pop follows the finger. It is previewed only when it is allowed as the gesture starts, and the route is read again when the finger lifts: a write that began meanwhile puts the screen back.
+
+Moving an app from 0.2.1:
+
+- A pushed screen that turns its swipe back off used to look like the root: Back sent the app to the background, or closed the sheet around it. It is held now. A screen that turns the swipe off for another reason than a write (its own horizontal gesture) and has a back button answers `UIBackPolicy.pop`.
+- A write guard turns off both recognizers, or answers `UIBackPolicy.hold`: with only `interactivePopGestureRecognizer` off, the swipe from the content still pops, on iOS 26 as here.
+- A full screen flow is still held unless it answers a policy: give each one the previous step or the close its own buttons already do, with the same guards.
+
+## Text size
+
+A font's points are sp: text follows the system's font size, measured, drawn and typed at the same size, on Android's own curve (non-linear from Android 14: large text grows less than small text). Everything else is dp. `UIFont`'s `lineHeight`, `ascender` and `descender` are those of the text as drawn. At the default font size nothing changes. A text that shrinks to fit shrinks from the size it is drawn at. A page of a PDF (`UIGraphicsPDFRenderer`) keeps its text in dp: it is the same on every phone.
+
+A change of the font size or of the display size measures every text again, on show or not (a view in no window, when it enters one). A xib that gives text a fixed height clips it at larger sizes: such a screen needs a height that follows its text (a constraint that lets it grow, a scroll view under it), or the application meta-data `UIFontScaleAllowed` set to `false` until its screens are checked at 130% and 200%.
+
+## TalkBack
+
+- An element says what it is: a `UISwitch` is a switch that is checked or not (its `accessibilityValue` stays UIKit's `"1"` or `"0"`), a control or the `button` trait a button, `staticText` a text, `image` an image, `header` a heading.
+- Only what a double tap does something to offers the click: a control, the `button` or `link` trait, an `accessibilityActivate()` override, a tap recognizer on the view or above it, or a row of a table or a collection that selects (the double tap selects it). A view that acts on its own touch handling says so with the `button` trait or the override. A disabled control keeps its role and offers nothing. A text that just reads is not announced as something to activate.
+- A text field is Android's own editable node: its `accessibilityLabel` names it, and a secure one is a password.
+- What a presentation covers is not there for TalkBack until it goes; its focus moves to the first element presented and comes back to where it was. `UIAccessibility.post(.screenChanged, argument: view)` and `.layoutChanged` move the focus to `view`, or to the first element in it.
 
 ## Links and answers from other screens
 
 - A link: `UIScene.ConnectionOptions.urlContexts` (at launch) and `scene(_:openURLContexts:)` (while running) carry the Intent the Activity was started with, as a `UIOpenURLContext`. Its `url` is the Intent's data when it has one; an Intent with no data is `intent:?action=<action>&<name>=<text>...`, its action and its text extras in the order of their names, percent-encoded. The launcher's Intent is no link. `options.sourceApplication` is the package that waits for the Activity's result (`callingPackage`), the only caller Android vouches for: whoever may start the Activity writes the extras, so code that acts on a link checks that package.
 - A web link: an Intent that asks to view an `http` or `https` address (an Android App Link, what a universal link is on iOS) is an `NSUserActivity` of type `NSUserActivityTypeBrowsingWeb` with that address as its `webpageURL`, in `UIScene.ConnectionOptions.userActivities` (at launch) and `scene(_:continue:)` (while running), written ``scene(scene, `continue` = userActivity)``. It is never a `UIOpenURLContext`. The app's manifest says which addresses it takes (a `VIEW` filter with `android:autoVerify="true"` on the library's Activity), and whoever may start the Activity writes the address, so code that acts on it reads it as untrusted.
-- `UIApplication.shared.awaitActivityResult(requestCode) { resultCode, data -> }`: the next `onActivityResult` for that request code, once. For an SDK that opens its screen through the Activity with a request code of its own (Google Wallet's `pushTokenize`).
+- A link is handed over once, as on iOS: the Intent Android gives again to an Activity it restores (recreated, or started again after the process died) or to a task opened from Recents is not a new link.
+- `UIApplication.shared.awaitActivityResult(requestCode) { resultCode, data -> }`: the next `onActivityResult` for that request code, once; what still waits when the Activity is finished is let go. For an SDK that opens its screen through the Activity with a request code of its own (Google Wallet's `pushTokenize`).
 - `registerForTraitChanges([UITraitSceneCaptureState.self], action: #selector(name))` is `registerForTraitChanges(listOf(UITraitSceneCaptureState::class), action = Selector("name"))`: the action is sent when `UIScreen.isCaptured` changes, and when `traitOverrides.sceneCaptureState` was set and `updateTraitsIfNeeded()` is called. No other trait is observed.
 - `UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString))` shows the app's page in the phone's Settings.
 
@@ -65,7 +120,7 @@ UIKit reads these from the app's manifest (`<application>`, `<meta-data android:
 
 ## Tests
 
-`./gradlew :cocoatouch:testDebugUnitTest` runs the JVM tests and, under Robolectric (native graphics, SDK 35), `src/test/java/UIKit/integration/`: the app's real xibs, catalog and fonts (`../Stark`, plus `src/main/assets` and `src/test/resources/testBundle`) as the main bundle, with small owners named like the app's classes (`AppStandIns.kt`, default package). Robolectric keeps one process for every class of the same SDK: statics (`UIApplication.shared`, the launched Activity) outlive a test class, so a test that launches `UIActivity` destroys it at the end.
+`./gradlew :cocoatouch:testDebugUnitTest` runs the JVM tests and, under Robolectric (native graphics, SDK 35), `src/test/java/UIKit/integration/`: the app's real xibs, catalog and fonts (`../Stark`, plus `src/main/assets` and `src/test/resources/testBundle`) as the main bundle, with small owners named like the app's classes (`AppStandIns.kt`, default package). Robolectric keeps one process for every class of the same SDK: statics (`UIApplication.shared`, the launched Activity) outlive a test class, so a test that launches `UIActivity` destroys it at the end. `ActivityTestSupport.kt` has what those tests share: `resetProcess()` before and after each, and Back as Android delivers it (to the callback on the window's dispatcher on Android 14+, through AndroidX's before). Back runs on Android 11, 13, 14 and 15 and text size on 13 and 15, under native graphics; Android 16 needs Java 21 under Robolectric, which the build does not use yet.
 
 ## Table, collection and scroll views
 

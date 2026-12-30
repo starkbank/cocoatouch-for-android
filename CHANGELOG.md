@@ -9,6 +9,26 @@ PATCH for backwards-compatible fixes.
 
 ## [Unreleased]
 
+### Added
+- `UIKit.android.UIBackPolicyProvider` and `UIBackPolicy` (`automatic`, `pop`, `hold`, `perform { }`, `system`): the controller on show says what Android's Back does, for what UIKit has no gesture for (the previous step of a full screen flow, a close that asks first). `setNeedsBackPolicyUpdate()` when the answer starts or stops being `system`.
+- The application meta-data `UIFontScaleAllowed`: `false` keeps text in dp.
+- `UIFont.pixelSize`: the size a font's text is drawn at, in pixels, for a view that draws its own.
+
+### Changed
+- Text follows the system's font size: a font's points are sp, on Android's own curve (non-linear from Android 14), measured, drawn and typed at the same size; `UIFont`'s metrics are those of the text as drawn, and a change of the font size or of the display size measures every text again. Nothing changes at the default font size. A xib that gives text a fixed height clips it at larger sizes. A page of a PDF (`UIGraphicsPDFRenderer`) keeps its text in dp.
+- Back on a pushed screen whose swipe back is off is held. It used to be taken for the root: the app went to the background, or the sheet around the navigation closed.
+- TalkBack: a `UISwitch` is a switch that is checked or not, no longer a button that says "1" or "0"; a text that only reads no longer offers a click, and a disabled control offers none. A row of a table or a collection that selects offers the click and is selected by it. A view that acts on its own touch handling offers one with the `button` trait or an `accessibilityActivate()` override.
+- `UIAccessibility.post(.screenChanged / .layoutChanged, argument:)` moves TalkBack's focus to the view, or to the first element in it.
+
+### Fixed
+- Android's Back is taken as soon as a push or a presentation starts, when a container shows a navigation with no transition and when the stack changes under the same top, so it no longer sends the app to the background in between.
+- A pop under the finger (Android 14+) is checked again when the finger lifts and put back when the screen may no longer be left; one Android never ended is put back when the app stops.
+- Back closes the keyboard first, an input view included, at the root too.
+- A text that shrinks to fit (`adjustsFontSizeToFitWidth`) shrinks until it does.
+- What a presentation covers is hidden from TalkBack, whose focus moves into what was presented and back afterwards.
+- A link is not handed over again by the Intent of a restored Activity or of a task opened from Recents.
+- What waited in `awaitActivityResult` is let go when the Activity is finished.
+
 ## [0.2.1] - 2026-12-24
 
 ### Fixed

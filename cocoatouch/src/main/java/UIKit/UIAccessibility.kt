@@ -42,7 +42,7 @@ object UIAccessibility {
         }
 
     // An announcement is spoken by TalkBack; a screen or layout change moves its focus to argument
-    // (a view) when one is given.
+    // (a view) when one is given: to the view when it is an element, or to the first element in it.
     fun post(notification: Notification, argument: Any?) {
         val manager = manager() ?: return
         if (!manager.isEnabled) {
@@ -57,7 +57,26 @@ object UIAccessibility {
             return
         }
         val view = argument as? UIView ?: return
-        view.widget.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_FOCUSED)
+        firstElement(view)?.widget?.takeAccessibilityFocus()
+    }
+
+    // The first element TalkBack can focus in view, itself included.
+    internal fun firstElement(view: UIView): UIView? {
+        if (view.isHidden || view.accessibilityElementsHidden || view.isCoveredByPresentation) {
+            return null
+        }
+        if (view.isAccessibilityElement || view.widget.isNativeViewAccessible) {
+            return view
+        }
+        return view.subviewList.firstNotNullOfOrNull { firstElement(it) }
+    }
+
+    // The element TalkBack's focus is on in view, itself included.
+    internal fun focusedElement(view: UIView): UIView? {
+        if (view.widget.hasAccessibilityFocus) {
+            return view
+        }
+        return view.subviewList.firstNotNullOfOrNull { focusedElement(it) }
     }
 
     private fun manager(): AccessibilityManager? {

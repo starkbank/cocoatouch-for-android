@@ -78,6 +78,36 @@ open class UIPresentationController internal constructor(
         host.tintAdjustmentMode = UIView.TintAdjustmentMode.automatic
     }
 
+    //
+    // Accessibility: what is behind a presentation is not there for TalkBack, as behind UIKit's
+    // modal view; its focus goes into what was presented, and back to where it was afterwards.
+    //
+    private var coveredHost: UIView? = null
+    private var focusBefore: UIView? = null
+
+    private fun coverPresenter() {
+        val host = hostView(of = presentingStorage ?: return) ?: return
+        if (UIAccessibility.isVoiceOverRunning) {
+            focusBefore = UIAccessibility.focusedElement(host)
+        }
+        coveredHost = host
+        host.isCoveredByPresentation = true
+    }
+
+    private fun uncoverPresenter() {
+        val host = coveredHost ?: return
+        coveredHost = null
+        host.isCoveredByPresentation = false
+    }
+
+    private fun returnFocus() {
+        val view = focusBefore ?: return
+        focusBefore = null
+        if (view.window != null) {
+            view.widget.takeAccessibilityFocus()
+        }
+    }
+
     open val frameOfPresentedViewInContainerView: CGRect
         get() {
             return containerView?.bounds ?: presentedViewController.view.bounds
@@ -224,6 +254,7 @@ open class UIPresentationController internal constructor(
         presenting.transitionCoordinatorStorage = coordinator
         installContainer(window ?: presenting.viewIfLoaded?.window)
         dimPresenter()
+        coverPresenter()
         presentationTransitionWillBegin()
         // UIKit's modal order: A.viewWillDisappear, B.viewWillAppear, B.viewDidAppear, A.viewDidDisappear.
         if (coversPresenter) {
@@ -238,6 +269,8 @@ open class UIPresentationController internal constructor(
             }
             presentationTransitionDidEnd(true)
             coordinator?.finish(cancelled = false)
+            // Before viewDidAppear, where the screen may move the focus to an element of its choice.
+            UIAccessibility.post(notification = UIAccessibility.Notification.screenChanged, argument = presentedView)
             if (presented.appearState == UIViewController.AppearState.appearing) {
                 presented.endAppearanceTransition()
             }
@@ -289,6 +322,7 @@ open class UIPresentationController internal constructor(
             presenting.beginAppearing(animated = isAnimated)
         }
         undimPresenter()
+        uncoverPresenter()
         dismissalTransitionWillBegin()
         val finish = {
             containerView?.removeFromSuperview()
@@ -305,6 +339,8 @@ open class UIPresentationController internal constructor(
                 presented.viewIfLoaded?.transform = CGAffineTransform.identity
                 presented.viewIfLoaded?.alpha = 1.0
             }
+            // Before the presenter's viewDidAppear, where it may move the focus to an element of its choice.
+            returnFocus()
             // UIKit's modal order: the presenter's viewDidAppear, then the presented's viewDidDisappear.
             if (coversPresenter && presenting.appearState == UIViewController.AppearState.appearing) {
                 presenting.endAppearanceTransition()
@@ -347,6 +383,8 @@ open class UIPresentationController internal constructor(
             putPresenterBack()
         }
         undimPresenter()
+        uncoverPresenter()
+        focusBefore = null
         dismissalTransitionWillBegin()
         containerView?.removeFromSuperview()
         presented.viewIfLoaded?.removeFromSuperview()

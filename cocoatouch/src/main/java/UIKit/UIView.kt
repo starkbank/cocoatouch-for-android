@@ -2,6 +2,7 @@ package UIKit
 
 import Foundation.*
 import UIKit.android.combinedRawValue
+import UIKit.android.TextRendering
 import UIKit.android.UIViewAnimation
 import UIKit.android.UIViewLayout
 import UIKit.android.UIViewWidget
@@ -358,6 +359,26 @@ open class UIView : UIResponder, UICoordinateSpace, UIViewProtocol {
         superview?.markNeedsLayout()
     }
 
+    // The system's font size or display size changed: whatever was measured with the old one is
+    // measured again, here and below. A view that keeps text measurements drops them first.
+    // A table or a collection: whether a touch on view, which is inside it, selects a row, and
+    // that selection. TalkBack's activation of a row goes through them (UIViewWidget).
+    internal open fun selectsRow(containing: UIView): Boolean {
+        return false
+    }
+
+    internal open fun selectRow(containing: UIView) {}
+
+    private var textMetricsGeneration = TextRendering.generation
+
+    internal open fun textMetricsDidChange() {
+        textMetricsGeneration = TextRendering.generation
+        invalidateIntrinsicContentSize()
+        for (subview in subviewList.toList()) {
+            subview.textMetricsDidChange()
+        }
+    }
+
     open fun sizeThatFits(size: CGSize): CGSize {
         return bounds.size
     }
@@ -647,6 +668,19 @@ open class UIView : UIResponder, UICoordinateSpace, UIViewProtocol {
         return false
     }
 
+    // On or off, for a view that is one or the other (a switch): TalkBack says it as a checked state.
+    internal open val accessibilityToggleState: Boolean?
+        get() {
+            return null
+        }
+
+    // Set by a presentation over this view, as UIKit's modal view: TalkBack reaches nothing in it.
+    internal var isCoveredByPresentation: Boolean = false
+        set(value) {
+            field = value
+            widget.accessibilityDidChange()
+        }
+
     //
     // Internals shared with the widget, the layout pass and the layer
     //
@@ -845,6 +879,11 @@ open class UIView : UIResponder, UICoordinateSpace, UIViewProtocol {
     }
 
     private fun notifyDidMoveToWindow() {
+        // In no window when the system's font size changed (a cell in the pool, a screen not yet
+        // shown): it is told now, before it is laid out.
+        if (window != null && textMetricsGeneration != TextRendering.generation) {
+            textMetricsDidChange()
+        }
         didMoveToWindow()
         (owningController as? UIViewController)?.viewDidMoveToWindow()
         for (subview in subviewList.toList()) {

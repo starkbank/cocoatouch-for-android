@@ -426,6 +426,13 @@ open class UITableView : UIScrollView {
         setNeedsLayout()
     }
 
+    // Self-sized rows were measured with the old font size.
+    override fun textMetricsDidChange() {
+        measuredHeights.clear()
+        invalidateGeometry()
+        super.textMetricsDidChange()
+    }
+
     // Counts and heights, asked again after reloadData, a change of metrics or of width.
     private fun ensureGeometry() {
         val width = bounds.w
@@ -917,6 +924,27 @@ open class UITableView : UIScrollView {
         highlightHandler.removeCallbacks(highlightTouchedRow)
         highlight(touchedRow, false)
         touchedRow = null
+    }
+
+    // The row a touch in the middle of view would select, when the table selects by touch.
+    private fun rowTouched(through: UIView): IndexPath? {
+        if (through === this || !allowsSelection) {
+            return null
+        }
+        val bounds = through.bounds
+        val path = indexPathForRow(at = through.convert(makePoint(bounds.midX, bounds.midY), to = this)) ?: return null
+        if (tableDelegate?.tableViewShouldHighlightRowAt(this, shouldHighlightRowAt = path) == false) {
+            return null
+        }
+        return path
+    }
+
+    override fun selectsRow(containing: UIView): Boolean {
+        return rowTouched(through = containing) != null
+    }
+
+    override fun selectRow(containing: UIView) {
+        selectByTouch(rowTouched(through = containing) ?: return)
     }
 
     private fun selectByTouch(path: IndexPath) {

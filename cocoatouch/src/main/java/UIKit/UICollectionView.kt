@@ -243,6 +243,13 @@ open class UICollectionView : UIScrollView {
         setNeedsLayout()
     }
 
+    // Self-sized items were measured with the old font size.
+    override fun textMetricsDidChange() {
+        (layoutStorage as? UICollectionViewFlowLayout)?.measuredSizes?.clear()
+        layoutDidInvalidate()
+        super.textMetricsDidChange()
+    }
+
     //
     // Touches: a tap on an item highlights and selects it unless it became a scroll.
     //
@@ -279,6 +286,31 @@ open class UICollectionView : UIScrollView {
     override fun touchesEnded(touches: Set<UITouch>, with: UIEvent?) {
         val path = touchedItem ?: return
         cancelTouchSelection()
+        selectByTouch(path)
+    }
+
+    // The item a touch in the middle of view would select, when the collection selects by touch.
+    private fun itemTouched(through: UIView): IndexPath? {
+        if (through === this || !allowsSelection) {
+            return null
+        }
+        val bounds = through.bounds
+        val path = indexPathForItem(at = through.convert(makePoint(bounds.midX, bounds.midY), to = this)) ?: return null
+        if (collectionDelegate?.collectionViewShouldHighlightItemAt(this, shouldHighlightItemAt = path) == false) {
+            return null
+        }
+        return path
+    }
+
+    override fun selectsRow(containing: UIView): Boolean {
+        return itemTouched(through = containing) != null
+    }
+
+    override fun selectRow(containing: UIView) {
+        selectByTouch(itemTouched(through = containing) ?: return)
+    }
+
+    private fun selectByTouch(path: IndexPath) {
         val delegate = collectionDelegate
         if (delegate?.collectionViewShouldSelectItemAt(this, shouldSelectItemAt = path) == false) {
             return

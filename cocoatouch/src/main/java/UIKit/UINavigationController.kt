@@ -196,6 +196,8 @@ open class UINavigationController : UIViewController {
             for (controller in stack) {
                 controller.setMoving(toParent = false, fromParent = false)
             }
+            // No screen appears or disappears, but what is under the top may have changed.
+            AndroidActivity.current?.setNeedsBackUpdate()
             return
         }
         val window = container.window
@@ -296,13 +298,17 @@ open class UINavigationController : UIViewController {
         val coordinator: UIViewControllerTransitionCoordinator
     )
 
-    // Whether a swipe back would start now: something to go back to, nothing moving, and the
-    // gesture enabled and allowed by its delegate.
-    internal val canPopInteractively: Boolean
+    // Something under the top to go back to.
+    internal val hasPrevious: Boolean
         get() {
-            if (stack.size < 2 || isTransitioning || !isAppearedOrAppearing) {
-                return false
-            }
+            return stack.size >= 2
+        }
+
+    // Whether the person may go back now: a swipe back enabled, and allowed by its delegate.
+    // Android's Back asks the same, so a screen that turns the swipe off during a write is not left
+    // by Back either.
+    internal val allowsPopByPerson: Boolean
+        get() {
             if (contentPan.isEnabled) {
                 return true
             }
@@ -310,6 +316,12 @@ open class UINavigationController : UIViewController {
                 return false
             }
             return edgePan.delegate?.gestureRecognizerShouldBegin(edgePan) ?: true
+        }
+
+    // Whether an interactive pop can start now: something to go back to and nothing moving.
+    private val canBeginPop: Boolean
+        get() {
+            return hasPrevious && !isTransitioning && isAppearedOrAppearing
         }
 
     // The content pan starts only for a drag rightwards, more sideways than down, that no sideways
@@ -337,8 +349,9 @@ open class UINavigationController : UIViewController {
         }
     }
 
-    internal fun beginInteractivePop(): Boolean {
-        if (!canPopInteractively) {
+    // isForced: asked for by a UIBackPolicy.pop, whatever the swipe back says.
+    internal fun beginInteractivePop(isForced: Boolean = false): Boolean {
+        if (!canBeginPop || !(isForced || allowsPopByPerson)) {
             return false
         }
         val container = viewIfLoaded ?: return false

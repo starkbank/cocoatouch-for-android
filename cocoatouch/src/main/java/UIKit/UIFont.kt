@@ -2,13 +2,15 @@ package UIKit
 
 import Foundation.*
 import UIKit.android.FontRegistry
+import UIKit.android.TextRendering
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
 
 
-// A font: a typeface and a size in points (dp; text does not follow the system font scale). For
-// the authors of text views: `typeface`, and `pointSize * UIScreen.main.scale` pixels.
+// A font: a typeface and a size in points. The size is in sp: text follows the system's font size,
+// so the metrics below are those of the text as drawn, larger than pointSize says when the person
+// asked for larger text. For the authors of text views: `typeface`, and `pixelSize` pixels.
 open class UIFont internal constructor(
     val fontName: String,
     val familyName: String,
@@ -18,6 +20,24 @@ open class UIFont internal constructor(
 ) {
 
     val typeface: Typeface by lazy { typefaceProvider() }
+
+    // The size text of this font is drawn at, in pixels: its points as sp.
+    val pixelSize: Float
+        get() {
+            return TextRendering.textPixels(this)
+        }
+
+    // The point size the system's font size is read at. A font made smaller to fit keeps that of
+    // the font it came from: Android enlarges small text more than large text (Android 14+), so a
+    // font shrunk only in points would shrink less on screen and still not fit.
+    internal var scaleSize: CGFloat = pointSize
+        private set
+
+    internal fun shrunk(to: CGFloat): UIFont {
+        val font = withSize(to)
+        font.scaleSize = scaleSize
+        return font
+    }
 
     open fun withSize(fontSize: CGFloat): UIFont {
         return UIFont(fontName, familyName, fontSize, typefaceProvider, weight)
@@ -30,19 +50,24 @@ open class UIFont internal constructor(
         paint.fontMetrics
     }
 
+    private val textScale: CGFloat
+        get() {
+            return TextRendering.textScale(scaleSize)
+        }
+
     val ascender: CGFloat
         get() {
-            return -metrics.ascent.toDouble()
+            return -metrics.ascent.toDouble() * textScale
         }
 
     val descender: CGFloat
         get() {
-            return -metrics.descent.toDouble()
+            return -metrics.descent.toDouble() * textScale
         }
 
     val leading: CGFloat
         get() {
-            return metrics.leading.toDouble()
+            return metrics.leading.toDouble() * textScale
         }
 
     val lineHeight: CGFloat
@@ -52,16 +77,16 @@ open class UIFont internal constructor(
 
     val capHeight: CGFloat
         get() {
-            return pointSize * 0.7
+            return pointSize * 0.7 * textScale
         }
 
     val xHeight: CGFloat
         get() {
-            return pointSize * 0.5
+            return pointSize * 0.5 * textScale
         }
 
     override fun equals(other: Any?): Boolean {
-        return other is UIFont && other.fontName == fontName && other.pointSize == pointSize
+        return other is UIFont && other.fontName == fontName && other.pointSize == pointSize && other.scaleSize == scaleSize
     }
 
     override fun hashCode(): Int {

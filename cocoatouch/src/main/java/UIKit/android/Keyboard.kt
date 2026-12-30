@@ -62,6 +62,10 @@ internal object Keyboard {
         val begin = window?.let { frame(it) }
         change()
         val isUp = height > 0
+        if (isUp != wasUp) {
+            // Back closes a keyboard that is up, at the root too.
+            UIActivity.current?.setNeedsBackUpdate()
+        }
         if (window == null) {
             return
         }

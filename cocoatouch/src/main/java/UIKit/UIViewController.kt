@@ -3,6 +3,7 @@ package UIKit
 import Foundation.*
 import UIKit.android.AnimationClock
 import UIKit.android.TransitionQueue
+import UIKit.android.UIActivity as AndroidActivity
 import java.util.concurrent.ConcurrentHashMap
 
 
@@ -145,6 +146,8 @@ open class UIViewController : UIResponder, UIViewControllerProtocol {
     // disappearance unless one is under way. The view is loaded first. This module's own transitions
     // go through beginAppearing, which leaves what is on show alone.
     open fun beginAppearanceTransition(isAppearing: Boolean, animated: Boolean) {
+        // What is on show changes: Android's Back may have another route.
+        AndroidActivity.current?.setNeedsBackUpdate()
         if (isAppearing) {
             if (appearState == AppearState.appearing) {
                 return
@@ -173,6 +176,7 @@ open class UIViewController : UIResponder, UIViewControllerProtocol {
     }
 
     open fun endAppearanceTransition() {
+        AndroidActivity.current?.setNeedsBackUpdate()
         val animated = appearanceAnimated
         if (appearState == AppearState.appearing) {
             appearState = AppearState.appeared
@@ -215,6 +219,18 @@ open class UIViewController : UIResponder, UIViewControllerProtocol {
         get() {
             return appearState == AppearState.appeared || appearState == AppearState.appearing
         }
+
+    // From the Activity: the system's font size or display size changed. The views this controller
+    // and its children keep off a window are measured again too; a window's own are told by it.
+    internal fun textMetricsDidChange() {
+        val view = viewStorage
+        if (view != null && view.superview == null && view !is UIWindow) {
+            view.textMetricsDidChange()
+        }
+        for (child in childList.toList()) {
+            child.textMetricsDidChange()
+        }
+    }
 
     // Children whose views are in this controller's view: those take part in its appearance.
     private fun childrenInView(): List<UIViewController> {

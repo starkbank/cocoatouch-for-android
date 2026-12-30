@@ -21,6 +21,7 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.MetricAffectingSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.UnderlineSpan
+import android.util.TypedValue
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -29,12 +30,70 @@ import kotlin.math.roundToInt
 // Text as UIKit draws it, with Android's text layout: one place that turns a UIFont and a UIColor
 // into a paint, an NSAttributedString into spans, and lays text out and measures it in points.
 // Metrics are the font's own: no font padding, each line as tall as the font's ascent to descent.
+//
+// A font's size is in sp, everything else in dp: text follows the system's font size, measured,
+// drawn and typed at the same size (textPixels), and takes more points than its point size says.
 internal object TextRendering {
 
     val scale: Double
         get() {
             return UIScreen.main.scale
         }
+
+    // The application meta-data UIFontScaleAllowed (the Activity reads it): false keeps text in dp.
+    var followsFontScale = true
+
+    // Only when the person changed the system's font size: at the default one, text is its point
+    // size in dp, to the last bit what it was before text followed the font size.
+    private val isTextScaled: Boolean
+        get() {
+            return followsFontScale && AndroidRuntime.isConfigured && AndroidRuntime.context.resources.configuration.fontScale != 1f
+        }
+
+    // A font size in points as pixels, by Android's own sp conversion: the system's font size, on
+    // its non-linear curve from Android 14 (large text grows less than small text).
+    fun textPixels(pointSize: Double): Float {
+        if (!isTextScaled) {
+            return (pointSize * scale).toFloat()
+        }
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, pointSize.toFloat(), AndroidRuntime.context.resources.displayMetrics)
+    }
+
+    // A font's size in pixels. One shrunk to fit is as many times smaller as its points say.
+    fun textPixels(font: UIFont): Float {
+        if (font.scaleSize == font.pointSize) {
+            return textPixels(font.pointSize)
+        }
+        return (font.pointSize * scale * textScale(font.scaleSize)).toFloat()
+    }
+
+    // Counts the changes of what text is measured with (the system's font size, the display size):
+    // a measurement kept from an earlier count is stale.
+    var generation = 0
+
+    // Runs block with text in dp whatever the system's font size: a page of a document is the same
+    // on every phone. What is measured inside is not kept outside, nor the other way.
+    fun <T> withoutFontScale(block: () -> T): T {
+        if (!isTextScaled) {
+            return block()
+        }
+        followsFontScale = false
+        generation += 1
+        try {
+            return block()
+        } finally {
+            followsFontScale = true
+            generation += 1
+        }
+    }
+
+    // How many times its point size a font is drawn at: 1 at the system's default font size.
+    fun textScale(pointSize: Double): Double {
+        if (pointSize <= 0 || !isTextScaled) {
+            return 1.0
+        }
+        return textPixels(pointSize) / (pointSize * scale)
+    }
 
     fun typeface(font: UIFont): Typeface {
         return font.typeface
@@ -53,7 +112,7 @@ internal object TextRendering {
 
     fun apply(font: UIFont, paint: Paint) {
         paint.typeface = typeface(font)
-        paint.textSize = (font.pointSize * scale).toFloat()
+        paint.textSize = textPixels(font)
     }
 
     // The text with its attributes as spans; what an attribute does not say comes from the paint.
